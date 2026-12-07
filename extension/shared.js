@@ -8,7 +8,7 @@ var DEFAULT_SETTINGS = {
     "{Cảm ơn|Thanks} bạn đã chia sẻ {thông tin|kinh nghiệm} hữu ích!"
   ],
   batchSize: 5,            // số bài bình luận mỗi đợt (1 lần bấm)
-  batchDelaySeconds: 60,   // khoảng cách giữa 2 bình luận trong một đợt (giây)
+  batchDelaySeconds: 300,  // khoảng cách giữa 2 bình luận trong một đợt (giây) — mặc định 5 phút
   minIntervalMinutes: 30,  // nghỉ tối thiểu giữa 2 đợt (phút)
   maxPerDay: 10,           // tối đa số bình luận mỗi ngày
   skipCommented: true,     // bỏ qua bài đã bình luận
@@ -46,6 +46,9 @@ function parseCount(str) {
   if (mult > 1) num = parseFloat(num.replace(",", "."));       // 1,2K -> 1.2
   else num = parseInt(num.replace(/[.,]/g, ""), 10);           // 1.234 -> 1234
   return isNaN(num) ? null : Math.round(num * mult);
+}
+function fmtDelay(sec) {
+  return sec >= 60 ? (Math.round(sec / 6) / 10).toString().replace(/\.0$/, "") + " phút" : sec + "s";
 }
 function fmtCount(n) {
   if (n == null) return "?";

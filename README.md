@@ -33,7 +33,8 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
   - Nút **🔎 Tìm tất cả**: mở mỗi từ khoá một tab tìm kiếm "Bài viết gần đây" (tối đa 10 tab).
     Mỗi lúc chỉ MỘT tab được chạy đợt bình luận (khoá dùng chung), nên khoảng cách & giới hạn ngày vẫn đúng.
   - Nút lớn **▶ Bình luận 5 bài (cách 60s)**: một lần bấm chạy một đợt, lần lượt điền & gửi vào 5 bài khớp,
-    mỗi bài cách nhau ~1 phút (+0–8s ngẫu nhiên). Bình luận bài đầu tiên ngay, rồi cuộn xuống bài kế tiếp bên dưới;
+    mỗi bài cách nhau **5 phút** (mặc định, +0–8s ngẫu nhiên). Chỉnh nhanh trên cửa sổ nổi:
+    **⏱ Cách [5] phút/bài · [5] bài/lần**. Bình luận bài đầu tiên ngay, rồi cuộn xuống bài kế tiếp bên dưới;
     chỉ khi bên dưới chưa có bài mới cuộn thêm để Facebook tải.
     Bấm lại (**■ Dừng**) để dừng giữa chừng. Đợt dừng giữa chừng (hoặc hết bài) thì lần bấm sau
     **chạy tiếp số bài còn lại** ngay; chỉ khi đợt chạy đủ mới phải nghỉ theo "Nghỉ giữa 2 đợt".

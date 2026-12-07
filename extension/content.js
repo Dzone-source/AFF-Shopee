@@ -603,6 +603,7 @@
     set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} }
   };
   let panel, listEl, statusEl, infoEl, bigBtn, tplSel;
+  const fmtLeft = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return t >= 60 ? `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}` : t + "s"; };
   const fmt = (ms) => (ms >= 60000 ? Math.ceil(ms / 60000) + " phút" : Math.ceil(ms / 1000) + "s");
 
   function buildPanel() {
@@ -631,6 +632,10 @@
           <label title="Tối thiểu lượt cảm xúc (0 = không lọc)">👍≥<input type="number" min="0" class="fca-min-r"></label>
           <label title="Tối thiểu bình luận (0 = không lọc)">💬≥<input type="number" min="0" class="fca-min-c"></label>
         </div>
+        <div class="fca-pacerow">
+          <label title="Khoảng cách giữa 2 bình luận">⏱ Cách <input type="number" min="0.5" step="0.5" class="fca-delay"> phút/bài</label>
+          <label title="Số bài mỗi lần bấm">· <input type="number" min="1" max="20" class="fca-bsize"> bài/lần</label>
+        </div>
         <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
         <button class="fca-big">▶ Điền & gửi bình luận</button>
         <div class="fca-scrollrow">
@@ -657,6 +662,20 @@
       await saveSettings({ keywords: kws });
       setStatus(kws.length ? `Đã lưu ${kws.length} từ khoá.` : "Đã xoá hết từ khoá.");
     };
+    const delayIn = panel.querySelector(".fca-delay"), bsizeIn = panel.querySelector(".fca-bsize");
+    for (const inp of [delayIn, bsizeIn]) {
+      inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") inp.blur(); });
+      inp.addEventListener("keyup", (e) => e.stopPropagation());
+      inp.addEventListener("keypress", (e) => e.stopPropagation());
+    }
+    delayIn.addEventListener("change", () => {
+      const sec = Math.max(30, Math.round((parseFloat(String(delayIn.value).replace(",", ".")) || 5) * 60));
+      saveSettings({ batchDelaySeconds: sec }); setStatus(`Mỗi bài cách nhau ${fmtDelay(sec)}.`);
+    });
+    bsizeIn.addEventListener("change", () => {
+      const n = Math.min(20, Math.max(1, parseInt(bsizeIn.value, 10) || 5));
+      saveSettings({ batchSize: n }); setStatus(`Mỗi lần bấm bình luận ${n} bài.`);
+    });
     const sortSel = panel.querySelector(".fca-sort"), minR = panel.querySelector(".fca-min-r"), minC = panel.querySelector(".fca-min-c");
     sortSel.onchange = () => saveSettings({ sortBy: sortSel.value });
     for (const [inp, key] of [[minR, "minReactions"], [minC, "minComments"]]) {
@@ -713,6 +732,9 @@
     if (panel) {
       panel.querySelector(".fca-sort").value = settings.sortBy === "engagement" ? "engagement" : "recent";
       panel.querySelector(".fca-auto-cb").checked = !!settings.autoScroll;
+      const dl = panel.querySelector(".fca-delay"), bs = panel.querySelector(".fca-bsize");
+      if (document.activeElement !== dl) dl.value = Math.round(settings.batchDelaySeconds / 30) / 2;
+      if (document.activeElement !== bs) bs.value = settings.batchSize;
       const r = panel.querySelector(".fca-min-r"), c = panel.querySelector(".fca-min-c");
       if (document.activeElement !== r) r.value = settings.minReactions || 0;
       if (document.activeElement !== c) c.value = settings.minComments || 0;
@@ -796,12 +818,12 @@
       : (q ? `Trang đang tìm "${q}" — cũng được tính là từ khoá. ` : "") + (settings.exactMatch ? "Khớp chính xác cụm từ." : "Khớp gần đúng.");
     panel.querySelector(".fca-kw-input").disabled = !!batch;
     panel.querySelector(".fca-exact-input").disabled = !!batch;
-    for (const sel of [".fca-sort", ".fca-min-r", ".fca-min-c"]) panel.querySelector(sel).disabled = !!batch;
+    for (const sel of [".fca-sort", ".fca-min-r", ".fca-min-c", ".fca-delay", ".fca-bsize"]) panel.querySelector(sel).disabled = !!batch;
     bigBtn.classList.toggle("fca-stop", !!batch);
     if (batch) {
       bigBtn.disabled = false;
       bigBtn.textContent = `■ Dừng (${batch.done}/${batch.total}` +
-        (batch.nextAt ? ` · bài tiếp sau ${Math.ceil((batch.nextAt - Date.now()) / 1000)}s)` : " · đang gửi…)");
+        (batch.nextAt ? ` · bài tiếp sau ${fmtLeft(batch.nextAt - Date.now())})` : " · đang gửi…)");
     } else {
       bigBtn.disabled = !ready || !pending;
       bigBtn.textContent = sending ? "⏳ Đang gửi…"
@@ -809,7 +831,7 @@
         : left > 0 ? (state.batchRemaining > 0 ? `⏱ Bài tiếp sau ${fmt(left)}` : `⏱ Đợt tiếp theo sau ${fmt(left)}`)
         : !pending ? "Chưa có bài khớp từ khoá"
         : state.batchRemaining > 0 ? `▶ Bình luận tiếp ${Math.min(state.batchRemaining, n)} bài còn lại`
-        : `▶ Bình luận ${n} bài (cách ${settings.batchDelaySeconds}s)`;
+        : `▶ Bình luận ${n} bài (cách ${fmtDelay(settings.batchDelaySeconds)})`;
     }
 
     const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).sort(orderFn()).slice(0, 30);
