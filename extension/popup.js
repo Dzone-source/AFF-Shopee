@@ -7,11 +7,11 @@
   s.keywords.forEach((k) => { const o = document.createElement("option"); o.textContent = k; $("kw").appendChild(o); });
   $("searchAll").onclick = () => {
     if (!s.keywords.length) return;
-    chrome.runtime.sendMessage({ type: "fca-search", keywords: s.keywords, recent: s.sortRecent }, () => void chrome.runtime.lastError);
+    chrome.runtime.sendMessage({ type: "fca-search", keywords: s.keywords, recent: s.sortRecent && s.sortBy !== "engagement" }, () => void chrome.runtime.lastError);
   };
   $("search").onclick = () => {
     const q = $("kw").value;
-    if (q) chrome.tabs.create({ url: searchPostsUrl(q, s.sortRecent) });
+    if (q) chrome.tabs.create({ url: searchPostsUrl(q, s.sortRecent && s.sortBy !== "engagement") });
   };
   const left = cooldownLeft(s, st);
   $("stats").textContent = `Hôm nay: ${st.countToday}/${s.maxPerDay} bình luận. ` +

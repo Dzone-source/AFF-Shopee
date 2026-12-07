@@ -14,6 +14,10 @@ var DEFAULT_SETTINGS = {
   skipCommented: true,     // bỏ qua bài đã bình luận
   exactKeywords: [],       // nếu có: bài PHẢI chứa nguyên văn một trong các cụm này mới được bình luận
   exactMatch: true,        // chỉ bình luận bài chứa NGUYÊN cụm từ khoá
+  sortBy: "recent",        // "recent": mới nhất trước | "engagement": tương tác cao nhất trước
+  minReactions: 0,         // lọc: tối thiểu lượt cảm xúc (0 = không lọc)
+  minComments: 0,          // lọc: tối thiểu bình luận
+  minShares: 0,            // lọc: tối thiểu lượt chia sẻ
   sortRecent: true         // tự chuyển sang "Bài viết gần đây" (tìm kiếm) / "Mới nhất" (nhóm)
 };
 
@@ -29,6 +33,24 @@ function searchPostsUrl(q, recent) {
 // "mất xe, bị trộm xe" hoặc mỗi dòng một từ -> ["mất xe", "bị trộm xe"]
 function parseKeywords(str) {
   return [...new Set(String(str || "").split(/[,\n;]/).map((x) => x.trim()).filter(Boolean))];
+}
+
+// "1,2K" -> 1200, "3,4 N" -> 3400, "1,5 Tr" -> 1500000, "2M" -> 2000000, "1.234" -> 1234
+function parseCount(str) {
+  const m = String(str || "").replace(/\u00a0/g, " ").match(/(\d[\d.,]*)\s*(k|n|nghìn|ngàn|tr|triệu|m|b|tỷ)?(?![\p{L}])/iu);
+  if (!m) return null;
+  const unit = (m[2] || "").toLowerCase();
+  const mult = { k: 1e3, n: 1e3, "nghìn": 1e3, "ngàn": 1e3, tr: 1e6, "triệu": 1e6, m: 1e6, b: 1e9, "tỷ": 1e9 }[unit] || 1;
+  let num = m[1];
+  if (mult > 1) num = parseFloat(num.replace(",", "."));       // 1,2K -> 1.2
+  else num = parseInt(num.replace(/[.,]/g, ""), 10);           // 1.234 -> 1234
+  return isNaN(num) ? null : Math.round(num * mult);
+}
+function fmtCount(n) {
+  if (n == null) return "?";
+  if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "Tr";
+  if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, "") + "K";
+  return String(n);
 }
 
 var STATE_DEFAULT = { lastCommentAt: 0, lastBatchAt: 0, batchRemaining: 0, day: "", countToday: 0, commentedIds: [] };

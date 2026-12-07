@@ -36,6 +36,17 @@
 
   <label><input type="checkbox" id="skipCommented"> Bỏ qua bài đã bình luận (không bình luận lại)</label>
   <label><input type="checkbox" id="exactMatch"> Chỉ bài chứa <b>chính xác</b> cụm từ khoá (đúng dấu, đúng thứ tự, đứng thành từ riêng)</label>
+  <label>Thứ tự bình luận</label>
+  <select id="sortBy" style="padding:6px;margin-top:4px">
+    <option value="recent">⏱ Mới nhất trước</option>
+    <option value="engagement">🔥 Tương tác cao trước (tìm kiếm dùng "Kết quả hàng đầu")</option>
+  </select>
+  <label>Lọc bài tương tác cao <span class="hint">(đạt BẤT KỲ ngưỡng nào khác 0 là được; tất cả = 0 thì không lọc)</span></label>
+  <div class="inline">
+    <div><span class="hint">👍 Cảm xúc ≥</span><input type="number" id="minReactions" min="0"></div>
+    <div><span class="hint">💬 Bình luận ≥</span><input type="number" id="minComments" min="0"></div>
+    <div><span class="hint">↗ Chia sẻ ≥</span><input type="number" id="minShares" min="0"></div>
+  </div>
   <label><input type="checkbox" id="sortRecent"> Tự sắp xếp bài mới nhất (tìm kiếm: "Bài viết gần đây", nhóm: "Mới nhất")</label>
 
   <button id="save">Lưu</button><span id="saved"></span>

@@ -12,6 +12,10 @@
   $("batchDelaySeconds").value = s.batchDelaySeconds;
   $("skipCommented").checked = s.skipCommented;
   $("sortRecent").checked = s.sortRecent;
+  $("sortBy").value = s.sortBy;
+  $("minReactions").value = s.minReactions;
+  $("minComments").value = s.minComments;
+  $("minShares").value = s.minShares;
   $("exactMatch").checked = s.exactMatch;
 
   $("save").onclick = async () => {
@@ -26,6 +30,10 @@
       batchDelaySeconds: Math.max(30, +$("batchDelaySeconds").value || 60),
       skipCommented: $("skipCommented").checked,
       sortRecent: $("sortRecent").checked,
+      sortBy: $("sortBy").value,
+      minReactions: Math.max(0, +$("minReactions").value || 0),
+      minComments: Math.max(0, +$("minComments").value || 0),
+      minShares: Math.max(0, +$("minShares").value || 0),
       exactMatch: $("exactMatch").checked
     });
     $("saved").textContent = "Đã lưu ✓";

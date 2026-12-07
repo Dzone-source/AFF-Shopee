@@ -26,6 +26,10 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
     từ khoá nào đều được tính; danh sách ghi rõ bài khớp từ nào.
   - Ô **Bắt buộc chứa chính xác** (viền cam): nếu điền, CHỈ bình luận bài chứa nguyên văn một trong các cụm này
     (cách nhau dấu phẩy). Ví dụ ô trên "mất xe" để tìm, ô này "mất xe máy" để lọc. Để trống = dùng ô từ khoá ở trên.
+  - **Tương tác cao**: mỗi bài hiện 👍 cảm xúc · 💬 bình luận · ↗ chia sẻ (đọc được 1,2K / 3,4 N / 1,5 Tr).
+    Chọn **🔥 Tương tác cao** để bình luận bài nhiều tương tác nhất trước (khi đó "Tìm tất cả" dùng "Kết quả hàng đầu"
+    thay vì "Bài viết gần đây"). Ô **👍≥ / 💬≥** lọc bài dưới ngưỡng (đạt bất kỳ ngưỡng nào khác 0 là được; 0 = không lọc).
+    Ngưỡng chia sẻ ↗ chỉnh trong Cài đặt.
   - Nút **🔎 Tìm tất cả**: mở mỗi từ khoá một tab tìm kiếm "Bài viết gần đây" (tối đa 10 tab).
     Mỗi lúc chỉ MỘT tab được chạy đợt bình luận (khoá dùng chung), nên khoảng cách & giới hạn ngày vẫn đúng.
   - Nút lớn **▶ Bình luận 5 bài (cách 60s)**: một lần bấm chạy một đợt, lần lượt điền & gửi vào 5 bài khớp,

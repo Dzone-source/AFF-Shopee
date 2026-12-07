@@ -158,6 +158,42 @@
     return q ? [q, ...settings.keywords] : settings.keywords;
   }
 
+  // ---------- Số tương tác của bài: cảm xúc / bình luận / chia sẻ ----------
+  const RE_COMMENTS = /^(\d[\d.,]*\s*(?:k|n|tr|m)?)\s*(bình luận|comments?)$/iu;
+  const RE_SHARES = /^(\d[\d.,]*\s*(?:k|n|tr|m)?)\s*(lượt chia sẻ|chia sẻ|shares?)$/iu;
+  function engagement(el) {
+    let r = null, c = null, s = null;
+    // Cảm xúc: phần tử có nhãn "Tất cả cảm xúc" / "All reactions" (số nằm trong nhãn hoặc ngay cạnh).
+    for (const n of el.querySelectorAll('[aria-label*="cảm xúc" i], [aria-label*="reactions" i]')) {
+      const art = n.closest('[role="article"]');
+      if (art && art !== el && el.contains(art) && isComment(art)) continue; // bỏ cảm xúc của bình luận
+      const v = parseCount(n.getAttribute("aria-label")) ?? parseCount(n.textContent) ?? parseCount(n.parentElement && n.parentElement.textContent);
+      if (v != null) r = Math.max(r || 0, v);
+    }
+    // Bình luận / chia sẻ: dòng chữ ngắn "123 bình luận", "45 lượt chia sẻ".
+    for (const n of el.querySelectorAll("span, div[role=button], a")) {
+      if (n.children.length > 2) continue;
+      const t = (n.textContent || "").replace(/\u00a0/g, " ").trim();
+      if (!t || t.length > 30) continue;
+      const art = n.closest('[role="article"]');
+      if (art && art !== el && el.contains(art) && isComment(art)) continue;
+      let m;
+      if (c == null && (m = t.match(RE_COMMENTS))) c = parseCount(m[1]);
+      else if (s == null && (m = t.match(RE_SHARES))) s = parseCount(m[1]);
+    }
+    const score = (r || 0) + 2 * (c || 0) + 3 * (s || 0);
+    return { r, c, s, score, known: r != null || c != null || s != null };
+  }
+  function passesEngagement(e) {
+    const need = settings.minReactions > 0 || settings.minComments > 0 || settings.minShares > 0;
+    if (!need) return true;
+    // Đạt nếu vượt BẤT KỲ ngưỡng nào đã đặt (ngưỡng = 0 bị bỏ qua).
+    return (settings.minReactions > 0 && (e.r || 0) >= settings.minReactions) ||
+           (settings.minComments > 0 && (e.c || 0) >= settings.minComments) ||
+           (settings.minShares > 0 && (e.s || 0) >= settings.minShares);
+  }
+  const engText = (e) => e && e.known ? `👍 ${fmtCount(e.r || 0)} · 💬 ${fmtCount(e.c || 0)} · ↗ ${fmtCount(e.s || 0)}` : "";
+
   // Chuẩn hoá: Unicode NFC (chữ có dấu gõ kiểu nào cũng như nhau), chữ thường, gộp khoảng trắng.
   const norm = (t) => (t || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
   const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -504,6 +540,14 @@
           <input class="fca-exact-input" placeholder="Bắt buộc chứa chính xác (để trống = dùng ô trên)" title="Bài phải chứa NGUYÊN VĂN một trong các cụm này (cách nhau dấu phẩy) mới được bình luận. Enter để lưu.">
         </div>
         <div class="fca-kw-note"></div>
+        <div class="fca-engrow">
+          <select class="fca-sort" title="Thứ tự bình luận">
+            <option value="recent">⏱ Mới nhất</option>
+            <option value="engagement">🔥 Tương tác cao</option>
+          </select>
+          <label title="Tối thiểu lượt cảm xúc (0 = không lọc)">👍≥<input type="number" min="0" class="fca-min-r"></label>
+          <label title="Tối thiểu bình luận (0 = không lọc)">💬≥<input type="number" min="0" class="fca-min-c"></label>
+        </div>
         <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
         <button class="fca-big">▶ Điền & gửi bình luận</button>
         <button class="fca-scroll">⬇ Cuộn tìm bài</button>
@@ -527,6 +571,14 @@
       await saveSettings({ keywords: kws });
       setStatus(kws.length ? `Đã lưu ${kws.length} từ khoá.` : "Đã xoá hết từ khoá.");
     };
+    const sortSel = panel.querySelector(".fca-sort"), minR = panel.querySelector(".fca-min-r"), minC = panel.querySelector(".fca-min-c");
+    sortSel.onchange = () => saveSettings({ sortBy: sortSel.value });
+    for (const [inp, key] of [[minR, "minReactions"], [minC, "minComments"]]) {
+      inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") inp.blur(); });
+      inp.addEventListener("keyup", (e) => e.stopPropagation());
+      inp.addEventListener("keypress", (e) => e.stopPropagation());
+      inp.addEventListener("change", () => saveSettings({ [key]: Math.max(0, parseInt(inp.value, 10) || 0) }));
+    }
     const exIn = panel.querySelector(".fca-exact-input");
     const saveExact = async () => {
       const kws = parseKeywords(exIn.value);
@@ -544,7 +596,7 @@
       await saveKw();
       const kws = settings.keywords.length ? settings.keywords : parseKeywords(kwIn.value);
       if (!kws.length) return setStatus("Nhập ít nhất một từ khoá.");
-      chrome.runtime.sendMessage({ type: "fca-search", keywords: kws, recent: settings.sortRecent }, (r) => {
+      chrome.runtime.sendMessage({ type: "fca-search", keywords: kws, recent: settings.sortRecent && settings.sortBy !== "engagement" }, (r) => {
         void chrome.runtime.lastError;
         setStatus(r ? `Đã mở ${r.opened} tab tìm kiếm.` + (kws.length > 10 ? " (tối đa 10)" : "") : "Không mở được tab — hãy tải lại plugin.");
       });
@@ -570,6 +622,12 @@
     if (kwIn && document.activeElement !== kwIn) kwIn.value = settings.keywords.join(", ");
     const exIn = panel && panel.querySelector(".fca-exact-input");
     if (exIn && document.activeElement !== exIn) exIn.value = (settings.exactKeywords || []).join(", ");
+    if (panel) {
+      panel.querySelector(".fca-sort").value = settings.sortBy === "engagement" ? "engagement" : "recent";
+      const r = panel.querySelector(".fca-min-r"), c = panel.querySelector(".fca-min-c");
+      if (document.activeElement !== r) r.value = settings.minReactions || 0;
+      if (document.activeElement !== c) c.value = settings.minComments || 0;
+    }
   }
 
   function fillTemplates() {
@@ -617,8 +675,10 @@
     if (!document.contains(b[1].el)) return -1;
     return a[1].el.compareDocumentPosition(b[1].el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
   }
+  const byEngagement = (a, b) => ((b[1].eng && b[1].eng.score) || 0) - ((a[1].eng && a[1].eng.score) || 0) || byDocOrder(a, b);
+  const orderFn = () => (settings.sortBy === "engagement" ? byEngagement : byDocOrder);
   function pickNext() {
-    const list = [...matches.entries()].filter(([, m]) => !m.done && document.contains(m.el)).sort(byDocOrder);
+    const list = [...matches.entries()].filter(([, m]) => !m.done && document.contains(m.el)).sort(orderFn());
     return list.length ? list[0][0] : null;
   }
 
@@ -647,6 +707,7 @@
       : (q ? `Trang đang tìm "${q}" — cũng được tính là từ khoá. ` : "") + (settings.exactMatch ? "Khớp chính xác cụm từ." : "Khớp gần đúng.");
     panel.querySelector(".fca-kw-input").disabled = !!batch;
     panel.querySelector(".fca-exact-input").disabled = !!batch;
+    for (const sel of [".fca-sort", ".fca-min-r", ".fca-min-c"]) panel.querySelector(sel).disabled = !!batch;
     bigBtn.classList.toggle("fca-stop", !!batch);
     if (batch) {
       bigBtn.disabled = false;
@@ -662,7 +723,7 @@
         : `▶ Bình luận ${n} bài (cách ${settings.batchDelaySeconds}s)`;
     }
 
-    const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).sort(byDocOrder).slice(0, 30);
+    const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).sort(orderFn()).slice(0, 30);
     if (!items.length) {
       listEl.innerHTML = `<div class="fca-empty">Chưa thấy bài nào chứa từ khoá (${activeKeywords().join(", ") || "chưa đặt từ khoá"}). Hãy cuộn trang hoặc dùng nút "Tìm bài" trong popup.</div>`;
       return;
@@ -674,6 +735,8 @@
       row.innerHTML = `<div class="fca-snip"></div><div class="fca-actions">
         <button class="fca-go">Xem</button><button class="fca-send"></button></div>`;
       row.querySelector(".fca-snip").textContent = `[${m.kw}] ${m.snippet}`;
+      const et = engText(m.eng);
+      if (et) { const eb = document.createElement("div"); eb.className = "fca-eng"; eb.textContent = et; row.querySelector(".fca-snip").after(eb); }
       const send = row.querySelector(".fca-send");
       send.textContent = m.done ? "Đã gửi ✓" : "Điền & gửi";
       send.disabled = m.done || !ready;
@@ -691,7 +754,7 @@
 
   // Tự chuyển sang chế độ "mới nhất" (chỉ một lần cho mỗi trang, để không bị lặp chuyển trang).
   function ensureRecentSort() {
-    if (!settings.sortRecent) return false;
+    if (!settings.sortRecent || settings.sortBy === "engagement") return false; // tương tác cao: giữ "Kết quả hàng đầu"
     const u = new URL(location.href);
     let target = null;
     if (/^\/search\/posts\/?$/.test(u.pathname) && u.searchParams.get("q") && !u.searchParams.get("filters")) {
@@ -722,14 +785,17 @@
       // Bỏ khung lồng trong / bao ngoài một bài đã có (cùng một bài).
       if ([...matches.values()].some((m) => document.contains(m.el) && (m.el.contains(el) || el.contains(m.el)))) continue;
       const id = postId(el);
-      if (matches.has(id)) { matches.get(id).el = el; matchedEls.add(el); continue; }
+      if (matches.has(id)) { const mm = matches.get(id); mm.el = el; mm.eng = engagement(el); matchedEls.add(el); continue; }
       const keys = postKeys(el, id);
       if (settings.skipCommented && alreadyCommented(state, keys)) { markSkipped(el); continue; }
+      const eng = engagement(el);
+      if (!passesEngagement(eng)) continue; // chưa đủ tương tác (hoặc số chưa tải): xét lại ở lần quét sau
       el.classList.add("fca-match");
       const snippet = (author ? author + ": " : "") + message.slice(0, 110);
-      matches.set(id, { el, kw, snippet, keys, done: false });
+      matches.set(id, { el, kw, snippet, keys, eng, done: false });
       matchedEls.add(el);
     }
+    for (const m of matches.values()) if (!m.done && document.contains(m.el)) m.eng = engagement(m.el);
     render();
   }
 

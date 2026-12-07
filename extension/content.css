@@ -39,3 +39,8 @@
 #fca-panel .fca-kw-search { white-space: nowrap; }
 #fca-panel .fca-kw-note { margin: 0 10px 6px; font-size: 11px; color: #888; }
 #fca-panel .fca-exact-input { border-color: #f5a623; margin-top: 4px; }
+#fca-panel .fca-engrow { display: flex; gap: 6px; align-items: center; margin: 0 10px 6px; font-size: 12px; }
+#fca-panel .fca-sort { flex: 1; min-width: 0; padding: 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 6px; }
+#fca-panel .fca-engrow label { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+#fca-panel .fca-engrow input { width: 44px; padding: 3px 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 6px; }
+#fca-panel .fca-eng { font-size: 11px; color: #b26a00; margin: -2px 0 4px; }
