@@ -361,7 +361,8 @@
       const open = postDialogs();
       if (!open.length) return true;
       for (const d of open) {
-        const btn = d.querySelector('[aria-label="Đóng"], [aria-label="Close"], [aria-label="Đóng hộp thoại"]');
+        const btn = d.querySelector('[aria-label="Đóng"], [aria-label="Close"], [aria-label="Đóng hộp thoại"]') ||
+          [...d.querySelectorAll('[role="button"], button')].find((b) => /^(ok|đóng|close|đã hiểu|got it|xong|done)$/i.test((b.textContent || "").trim()));
         if (btn) btn.click();
         else d.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
       }
@@ -448,7 +449,46 @@
     }
   }
 
-  // Gửi một bình luận vào bài `id`. Trả về true nếu gửi được. Không kiểm tra thời gian chờ.
+  // ---------- Trạng thái bình luận sau khi gửi: chờ duyệt / bị ẩn / không đăng được ----------
+  const RE_PENDING = /(chờ (quản trị viên |admin )?(phê |xét |kiểm )?duyệt|đang chờ (phê |xét )?duyệt|pending( approval)?$|awaiting approval|needs? (admin )?approval|will be visible once approved)/i;
+  const RE_HIDDEN = /(bình luận.{0,20}(bị ẩn|đã ẩn|bị gỡ|bị xoá|bị xóa)|đã bị ẩn|chỉ (bạn|mình bạn) (mới )?(có thể )?(nhìn|xem) thấy|only you can see|comment.{0,20}(hidden|removed)|hidden from others|không thể đăng|không đăng được|couldn'?t post|can'?t post|unable to post|vi phạm tiêu chuẩn cộng đồng|goes against our community standards|bị chặn tạm thời|temporarily blocked)/i;
+  // Theo dõi chữ MỚI xuất hiện quanh bài vừa bình luận (nhãn dưới bình luận, thông báo, hộp thoại).
+  function watchCommentStatus(post, dialog, sentText) {
+    const hits = [];
+    const relevant = (e) => {
+      if (!e || e.closest("#fca-panel")) return false;
+      if (post.contains(e) || (dialog && dialog.contains(e))) return true;
+      const main = e.closest('[role="main"]');
+      return !main || !!e.closest('[role="dialog"], [role="alert"], [role="status"]'); // thông báo nổi, không phải bài khác
+    };
+    const test = (txt, e) => {
+      const t = (txt || "").replace(/\s+/g, " ").trim();
+      if (!t || t.length > 200 || (sentText && t.includes(sentText.slice(0, 20)))) return;
+      if (!relevant(e)) return;
+      if (RE_HIDDEN.test(t)) hits.push("hidden");
+      else if (RE_PENDING.test(t)) hits.push("pending");
+    };
+    const obs = new MutationObserver((muts) => {
+      for (const mu of muts) {
+        if (mu.type === "characterData") { test(mu.target.data, mu.target.parentElement); continue; }
+        for (const n of mu.addedNodes) {
+          if (n.nodeType === 3) { test(n.data, n.parentElement); continue; }
+          if (n.nodeType !== 1) continue;
+          const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+          let x, k = 0;
+          while ((x = w.nextNode()) && k++ < 400) test(x.data, x.parentElement);
+          const al = n.getAttribute && n.getAttribute("aria-label"); if (al) test(al, n);
+        }
+      }
+    });
+    obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    return {
+      status: () => hits.includes("hidden") ? "hidden" : hits.includes("pending") ? "pending" : null,
+      stop: () => obs.disconnect()
+    };
+  }
+  const STATUS_LABEL = { pending: "⏳ đang chờ duyệt", hidden: "🚫 bị ẩn / không đăng được", ok: "✓ đã bình luận" };
+
   // Gửi một bình luận vào bài `id`. Trả về true nếu gửi được, false nếu bỏ qua, "abort" nếu phải dừng cả đợt.
   async function sendOne(id) {
     const m = matches.get(id);
@@ -492,6 +532,7 @@
     usedBoxes.add(box);
     m.done = true; // đánh dấu trước khi gửi: dù kết quả thế nào cũng không thử lại bài này
     const before = box.innerText.trim();
+    const watch = watchCommentStatus(m.el, dialog, text);
     pressEnter(box);
     await sleep(1200);
     if (document.contains(box) && box.innerText.trim() === before && before) {
@@ -499,19 +540,32 @@
       await sleep(1200);
     }
     const sent = !document.contains(box) || box.innerText.trim() === "";
+    // Đợi tối đa ~10 giây xem Facebook báo bình luận "chờ duyệt" / "bị ẩn" không, rồi đi tiếp.
+    if (sent) {
+      setStatus("Đã gửi, đang kiểm tra trạng thái bình luận…");
+      await waitFor(() => watch.status(), 10000);
+    }
+    watch.stop();
+    m.status = sent ? (watch.status() || "ok") : "failed";
 
     // Lưu ngay là "đã bình luận" để không bao giờ bình luận lại bài này.
     const state = await getState();
     const keys = [...new Set([...(m.keys || [id]), ...(dialog && postMessage(dialog) ? [authorKey(dialog, postMessage(dialog))] : [])])].filter((k) => k && k !== "t:" && !k.endsWith("|"));
     state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys];
-    if (sent) { state.lastCommentAt = Date.now(); state.countToday += 1; }
+    if (sent) {
+      state.lastCommentAt = Date.now(); state.countToday += 1;
+      if (m.status === "pending") state.pendingToday = (state.pendingToday || 0) + 1;
+      if (m.status === "hidden") state.hiddenToday = (state.hiddenToday || 0) + 1;
+    }
     await saveState(state);
 
     if (dialog) { await sleep(rand(800, 1500)); await closePostDialogs(); }
     await scrollToPost(m.el, 3000); // sau khi gửi (và đóng cửa sổ bài), kéo trang về lại đúng bài đó
     if (!dialog) keepVisible(box);
     if (!sent) { setStatus("Đã điền nhưng có vẻ chưa gửi được, bỏ qua bài này."); return false; }
-    setStatus(`Đã gửi: "${text.slice(0, 60)}"`);
+    setStatus(m.status === "pending" ? `Đã gửi nhưng bình luận đang CHỜ DUYỆT — bỏ qua bài này, chuyển bài khác sau ${PENDING_SKIP_S}s.`
+      : m.status === "hidden" ? "Đã gửi nhưng bình luận BỊ ẨN / không đăng được."
+      : `Đã gửi: "${text.slice(0, 60)}"`);
     return true;
   }
 
@@ -619,6 +673,8 @@
     return id;
   }
 
+  const PENDING_SKIP_S = 60; // bình luận chờ duyệt: sau 60 giây chuyển sang bài tiếp, không chờ hết thời gian giãn cách
+
   async function runBatch() {
     if (batch) { batch.stop = true; if (loading) loading.stop = true; setStatus("Đang dừng…"); return; }
     if (loading) { loading.stop = true; await waitFor(() => (!loading ? true : null), 5000); }
@@ -627,7 +683,7 @@
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
-    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find" };
+    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find", shortUntil: 0, hiddenStreak: 0 };
     sending = true; render();
     try {
       while (batch.done < total && !batch.stop) {
@@ -635,7 +691,7 @@
         if (state.countToday >= settings.maxPerDay) { batch.reason = `Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`; break; }
 
         // Vừa bình luận xong: ở lại bài đó một lúc cho bạn thấy.
-        if (batch.done > 0) await waitUntil(Date.now() + 15000, "stay");
+        if (batch.done > 0) await waitUntil(Date.now() + (batch.shortUntil ? 5000 : 15000), "stay");
         if (batch.stop) break;
 
         // 1) Tìm bài mới và dừng ở đó.
@@ -649,7 +705,8 @@
 
         // 2) Chờ đủ thời gian kể từ bình luận trước (tìm bài đã nằm trong thời gian này).
         const last = (await getState()).lastCommentAt || 0;
-        const due = last + settings.batchDelaySeconds * 1000 + (last ? rand(0, 8000) : 0);
+        let due = last + settings.batchDelaySeconds * 1000 + (last ? rand(0, 8000) : 0);
+        if (batch.shortUntil) { due = Math.min(due, batch.shortUntil); batch.shortUntil = 0; } // bình luận trước đang chờ duyệt: không đợi hết
         if (due > Date.now()) {
           setStatus("Đã tìm thấy bài. Chờ tới lượt bình luận…");
           await waitUntil(due, "wait");
@@ -661,7 +718,16 @@
         await refreshLock();
         const r = await sendOne(id);
         if (r === "abort") { batch.stop = true; batch.reason = statusEl ? statusEl.textContent : ""; break; }
-        if (r === true) batch.done += 1;
+        if (r === true) {
+          batch.done += 1;
+          batch.hiddenStreak = m.status === "hidden" ? batch.hiddenStreak + 1 : 0;
+          if (m.status === "pending") batch.shortUntil = Date.now() + PENDING_SKIP_S * 1000;
+          if (batch.hiddenStreak >= 2) {
+            batch.stop = true;
+            batch.reason = "2 bình luận liên tiếp bị ẩn / không đăng được — Facebook có thể đang hạn chế tài khoản. Dừng để an toàn; nên nghỉ một thời gian.";
+            break;
+          }
+        }
       }
       // Lưu tiến độ: đủ -> bắt đầu nghỉ; chưa đủ -> lần bấm sau chạy tiếp phần còn lại ngay.
       const st = await getState();
@@ -897,7 +963,8 @@
     const ready = left === 0 && !sending;
     const n = Math.max(1, settings.batchSize);
     const pending = [...matches.values()].filter((m) => !m.done && document.contains(m.el)).length;
-    infoEl.textContent = `Hôm nay ${state.countToday}/${settings.maxPerDay} · ${pending} bài chờ`;
+    const extra = [state.pendingToday ? `⏳${state.pendingToday} chờ duyệt` : "", state.hiddenToday ? `🚫${state.hiddenToday} bị ẩn` : ""].filter(Boolean).join(" ");
+    infoEl.textContent = `Hôm nay ${state.countToday}/${settings.maxPerDay}${extra ? " (" + extra + ")" : ""} · ${pending} bài chờ`;
     panel.querySelector(".fca-bubble").textContent = pending ? `💬 ${pending}` : "💬";
 
     const q = searchKeyword();
@@ -947,7 +1014,7 @@
       row.querySelector(".fca-snip").textContent = `[${m.kw}] ${m.snippet}`;
       const et = engText(m.eng);
       if (et) { const eb = document.createElement("div"); eb.className = "fca-eng"; eb.textContent = et; row.querySelector(".fca-snip").after(eb); }
-      row.querySelector(".fca-state").textContent = m.done ? "✓ đã bình luận" : m.el === currentEl && batch ? "◀ bài đang chọn" : "";
+      row.querySelector(".fca-state").textContent = m.done ? (STATUS_LABEL[m.status] || "✓ đã bình luận") : m.el === currentEl && batch ? "◀ bài đang chọn" : "";
       row.querySelector(".fca-go").onclick = () => { markCurrent(m.el); scrollToPost(m.el); };
       listEl.appendChild(row);
     }

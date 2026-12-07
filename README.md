@@ -38,6 +38,11 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
     3. Ở lại bài vừa bình luận ~15 giây, rồi **tìm bài mới** và **dừng ở bài mới**.
     4. Chờ đủ **5 phút** kể từ bình luận trước (nút hiện "bình luận bài này sau m:ss"), rồi bình luận.
     5. Lặp lại tới khi đủ số **bài/lần**, hết bài trên trang, đủ giới hạn ngày, hoặc bạn bấm **■ Dừng**.
+    **Trạng thái bình luận**: gửi xong, tiện ích theo dõi ~10 giây xem Facebook có báo bình luận
+    **⏳ đang chờ duyệt** hoặc **🚫 bị ẩn / không đăng được** không (ghi cạnh bài trong danh sách và trên dòng "Hôm nay").
+    - Chờ duyệt: bỏ qua bài đó, **sau 60 giây** chuyển sang bình luận bài tiếp theo (không đợi hết 5 phút).
+    - Bị ẩn: vẫn giữ giãn cách bình thường; **2 bình luận liên tiếp bị ẩn thì tự dừng** (dấu hiệu Facebook đang hạn chế).
+    - Bình luận chờ duyệt / bị ẩn vẫn tính vào giới hạn mỗi ngày.
     Chỉnh nhanh trên cửa sổ nổi: **⏱ Cách [5] phút/bài · [5] bài/lần**. Dừng giữa chừng (hoặc hết bài) thì
     lần bấm sau **chạy tiếp số bài còn lại**; chạy đủ thì nghỉ theo "Nghỉ giữa 2 đợt" rồi mới bấm chạy lại được.
   - Khi bình luận bài nào, trang được **kéo tới đúng bài đó** (đầu bài ngay dưới thanh trên cùng, chờ tới khi

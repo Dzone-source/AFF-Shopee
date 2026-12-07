@@ -57,7 +57,7 @@ function fmtCount(n) {
   return String(n);
 }
 
-var STATE_DEFAULT = { lastCommentAt: 0, lastBatchAt: 0, batchRemaining: 0, day: "", countToday: 0, commentedIds: [] };
+var STATE_DEFAULT = { lastCommentAt: 0, lastBatchAt: 0, batchRemaining: 0, day: "", countToday: 0, pendingToday: 0, hiddenToday: 0, commentedIds: [] };
 
 function getSettings() {
   return new Promise((r) => chrome.storage.sync.get(DEFAULT_SETTINGS, r));
@@ -70,7 +70,7 @@ function todayKey() {
 }
 async function getState() {
   const st = await new Promise((r) => chrome.storage.local.get(STATE_DEFAULT, r));
-  if (st.day !== todayKey()) { st.day = todayKey(); st.countToday = 0; }
+  if (st.day !== todayKey()) { st.day = todayKey(); st.countToday = 0; st.pendingToday = 0; st.hiddenToday = 0; }
   return st;
 }
 function saveState(st) {
