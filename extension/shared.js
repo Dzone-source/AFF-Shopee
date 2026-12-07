@@ -22,7 +22,9 @@ function searchPostsUrl(q, recent) {
     (recent ? "&filters=" + encodeURIComponent(RECENT_FILTER) : "");
 }
 
-var STATE_DEFAULT = { lastCommentAt: 0, day: "", countToday: 0, commentedIds: [] };
+// batchRemaining: số bài còn lại của đợt dừng giữa chừng (được chạy tiếp ngay, không phải chờ nghỉ).
+// lastBatchAt: lúc đợt gần nhất chạy ĐỦ số bài -> tính thời gian nghỉ giữa 2 đợt.
+var STATE_DEFAULT = { lastCommentAt: 0, lastBatchAt: 0, batchRemaining: 0, day: "", countToday: 0, commentedIds: [] };
 
 function getSettings() {
   return new Promise((r) => chrome.storage.sync.get(DEFAULT_SETTINGS, r));
@@ -56,6 +58,9 @@ function spin(text) {
 // Trả về số ms còn phải chờ (0 nếu được phép), hoặc -1 nếu đã đạt giới hạn ngày.
 function cooldownLeft(settings, state) {
   if (state.countToday >= settings.maxPerDay) return -1;
-  const wait = state.lastCommentAt + settings.minIntervalMinutes * 60000 - Date.now();
-  return Math.max(0, wait);
+  // Luôn cách bình luận trước ít nhất "Cách nhau (giây)".
+  let until = (state.lastCommentAt || 0) + settings.batchDelaySeconds * 1000;
+  // Chỉ phải nghỉ giữa 2 đợt khi đợt trước đã chạy đủ (không còn bài dở).
+  if (!(state.batchRemaining > 0)) until = Math.max(until, (state.lastBatchAt || 0) + settings.minIntervalMinutes * 60000);
+  return Math.max(0, until - Date.now());
 }

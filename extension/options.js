@@ -29,7 +29,7 @@
   };
   $("reset").onclick = async () => {
     const st = await getState();
-    st.countToday = 0; st.lastCommentAt = 0;
+    st.countToday = 0; st.lastCommentAt = 0; st.lastBatchAt = 0; st.batchRemaining = 0;
     await saveState(st);
     $("saved").textContent = "Đã đặt lại bộ đếm ✓";
   };

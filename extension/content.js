@@ -8,6 +8,7 @@
   console.log("[FB Comment Assistant] đã chạy trên", location.href);
   let settings = { ...DEFAULT_SETTINGS };
   const matches = new Map(); // id -> { el, kw, snippet, done }
+  let matchedEls = new WeakSet();
   let sending = false;
   let observer = null, ticker = null;
 
@@ -118,18 +119,21 @@
   function postKeys(el, id) {
     const keys = new Set([id]);
     const msg = postMessage(el);
-    if (msg) keys.add("t:" + msg.slice(0, 160));
+    if (msg) keys.add(textKey(msg));
     return [...keys];
   }
+  // Khoá theo PHẦN ĐẦU nội dung: bình luận mới hiện ở cuối bài nên phần đầu không đổi.
+  function textKey(msg) { return "t:" + msg.replace(/\s+/g, " ").trim().slice(0, 60); }
   function alreadyCommented(state, keys) {
-    return keys.some((k) => state.commentedIds.includes(k));
+    return keys.some((k) => k && k !== "t:" && state.commentedIds.some((c) =>
+      c === k || (k.startsWith("t:") && c.startsWith("t:") && c.length > 14 && k.length > 14 && (c.startsWith(k) || k.startsWith(c)))));
   }
 
   const idOf = new WeakMap();
   function postId(el) {
     if (idOf.has(el)) return idOf.get(el);
     const id = computeId(el);
-    if (!id.startsWith("t:")) idOf.set(el, id); // chỉ ghi nhớ khi có link bài cố định
+    idOf.set(el, id); // ghi nhớ: sau khi bình luận, nội dung bài đổi (có thêm bình luận) nhưng vẫn là bài cũ
     return id;
   }
   function computeId(el) {
@@ -140,7 +144,7 @@
         return u.pathname + (u.searchParams.get("story_fbid") || "");
       } catch (_) {}
     }
-    return "t:" + postMessage(el).slice(0, 160);
+    return textKey(postMessage(el));
   }
 
   // Ở trang tìm kiếm (/search/...?q=...), dùng luôn từ khoá đang tìm.
@@ -282,7 +286,13 @@
     const { box, dialog, mismatch } = await findBoxFor(m.el, message);
     if (mismatch) { await closePostDialogs(); setStatus("Cửa sổ mở ra không khớp với bài này, bỏ qua."); m.done = true; return false; }
     if (!box) { await closePostDialogs(); setStatus("Không tìm thấy ô bình luận của bài này, bỏ qua."); m.done = true; return false; }
-    if (usedBoxes.has(box)) { await closePostDialogs(); setStatus("Phát hiện ô bình luận đã dùng — dừng để tránh bình luận lặp."); return "abort"; }
+    if (usedBoxes.has(box)) {
+      // Ô này đã được gửi rồi -> đây là bài vừa bình luận (trùng). Bỏ qua, ghi nhớ, đi tiếp.
+      await closePostDialogs(); m.done = true;
+      const st = await getState(); const keys = (m.keys || [id]).filter((k) => k !== "t:");
+      st.commentedIds = [...st.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; await saveState(st);
+      setStatus("Bỏ qua bài đã bình luận (trùng)."); return false;
+    }
 
     const pick = tplSel && +tplSel.value >= 0 && settings.templates[+tplSel.value];
     const text = spin(pick || settings.templates[Math.floor(Math.random() * settings.templates.length)]);
@@ -306,7 +316,7 @@
 
     // Lưu ngay là "đã bình luận" để không bao giờ bình luận lại bài này.
     const state = await getState();
-    const keys = [...new Set([...(m.keys || [id]), ...(dialog ? ["t:" + postMessage(dialog).slice(0, 160)] : [])])].filter((k) => k !== "t:");
+    const keys = [...new Set([...(m.keys || [id]), ...(dialog ? [textKey(postMessage(dialog))] : [])])].filter((k) => k !== "t:");
     state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys];
     if (sent) { state.lastCommentAt = Date.now(); state.countToday += 1; }
     await saveState(state);
@@ -336,6 +346,7 @@
 
   // ---------- Cuộn trang để tải thêm bài ----------
   let loading = null; // { stop }
+  let preloading = false, loadStopped = false; // đang cuộn tìm bài trước khi chạy đợt
   const pendingCount = () => [...matches.values()].filter((m) => !m.done && document.contains(m.el)).length;
 
   // Cuộn mượt một đoạn (chia nhỏ để Facebook kịp tải nội dung).
@@ -370,6 +381,7 @@
       }
       await scan();
       const have = pendingCount();
+      loadStopped = loading.stop;
       if (loading.stop) setStatus(`Đã dừng cuộn (${have} bài chờ).`);
       else if (have >= want) setStatus(`Đã tìm đủ ${have} bài.`);
       return have;
@@ -384,11 +396,17 @@
     if (batch) { batch.stop = true; if (loading) loading.stop = true; setStatus("Đang dừng…"); return; }
     if (loading) { loading.stop = true; return; } // đang cuộn riêng: bấm lần nữa = dừng cuộn
     if (!(await preflight())) return;
-    const total = Math.max(1, settings.batchSize);
+    const st0 = await getState();
+    const resume = st0.batchRemaining > 0;
+    const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
     if (pendingCount() < total) {
-      const have = await loadMore(total);
-      if (!have) { setStatus("Không tìm thấy bài khớp để bình luận."); return; }
-      window.scrollTo({ top: 0, behavior: "smooth" }); await sleep(800); // quay lại đầu: bắt đầu từ bài mới nhất
+      preloading = true;
+      try {
+        const have = await loadMore(total);
+        if (loadStopped) { setStatus("Đã dừng."); return; }
+        if (!have) { setStatus("Không tìm thấy bài khớp để bình luận."); return; }
+        window.scrollTo({ top: 0, behavior: "smooth" }); await sleep(800); // quay lại đầu: bắt đầu từ bài mới nhất
+      } finally { preloading = false; }
     }
     batch = { done: 0, total, nextAt: 0, stop: false };
     sending = true; render();
@@ -417,7 +435,13 @@
           }
         }
       }
-      setStatus(`${batch.stop ? "Đã dừng" : "Xong đợt"}: gửi ${batch.done}/${total} bình luận.` + (batch.reason ? " — " + batch.reason : ""));
+      // Lưu tiến độ đợt: đủ -> bắt đầu nghỉ; chưa đủ -> lần bấm sau chạy tiếp phần còn lại ngay.
+      const st = await getState();
+      if (batch.done >= total) { st.batchRemaining = 0; st.lastBatchAt = Date.now(); }
+      else st.batchRemaining = total - batch.done;
+      await saveState(st);
+      const tail = st.batchRemaining > 0 ? ` Bấm lại để bình luận tiếp ${st.batchRemaining} bài còn lại.` : "";
+      setStatus(`${batch.stop ? "Đã dừng" : "Xong đợt"}: gửi ${batch.done}/${total} bình luận.` + (batch.reason ? " — " + batch.reason : "") + tail);
     } finally {
       batch = null; sending = false; render();
     }
@@ -540,8 +564,11 @@
     sb.textContent = loading ? "■ Dừng cuộn" : "⬇ Cuộn tìm bài";
     sb.disabled = !!batch && !loading;
     sb.classList.toggle("fca-stop", !!loading && !batch);
-    bigBtn.classList.toggle("fca-stop", !!batch);
-    if (batch) {
+    bigBtn.classList.toggle("fca-stop", !!batch || preloading);
+    if (preloading && !batch) {
+      bigBtn.disabled = false;
+      bigBtn.textContent = "■ Dừng (đang cuộn tìm bài…)";
+    } else if (batch) {
       bigBtn.disabled = false;
       bigBtn.textContent = `■ Dừng (${batch.done}/${batch.total}` +
         (batch.nextAt ? ` · bài tiếp sau ${Math.ceil((batch.nextAt - Date.now()) / 1000)}s)` : " · đang gửi…)");
@@ -549,8 +576,9 @@
       bigBtn.disabled = !ready || !pending;
       bigBtn.textContent = sending ? "⏳ Đang gửi…"
         : left === -1 ? `Đã đạt ${settings.maxPerDay} bình luận hôm nay`
-        : left > 0 ? `⏱ Đợt tiếp theo sau ${fmt(left)}`
+        : left > 0 ? (state.batchRemaining > 0 ? `⏱ Bài tiếp sau ${fmt(left)}` : `⏱ Đợt tiếp theo sau ${fmt(left)}`)
         : !pending ? "Chưa có bài khớp từ khoá"
+        : state.batchRemaining > 0 ? `▶ Bình luận tiếp ${Math.min(state.batchRemaining, n)} bài còn lại`
         : `▶ Bình luận ${n} bài (cách ${settings.batchDelaySeconds}s)`;
     }
 
@@ -610,13 +638,17 @@
       const author = postAuthor(el);
       const kw = matchKeyword(author + " " + message);
       if (!kw) continue;
+      if (matchedEls.has(el)) continue; // khung này đã có trong danh sách (dù nội dung đổi)
+      // Bỏ khung lồng trong / bao ngoài một bài đã có (cùng một bài).
+      if ([...matches.values()].some((m) => document.contains(m.el) && (m.el.contains(el) || el.contains(m.el)))) continue;
       const id = postId(el);
-      if (matches.has(id)) { matches.get(id).el = el; continue; }
+      if (matches.has(id)) { matches.get(id).el = el; matchedEls.add(el); continue; }
       const keys = postKeys(el, id);
       if (settings.skipCommented && alreadyCommented(state, keys)) { markSkipped(el); continue; }
       el.classList.add("fca-match");
       const snippet = (author ? author + ": " : "") + message.slice(0, 110);
       matches.set(id, { el, kw, snippet, keys, done: false });
+      matchedEls.add(el);
     }
     render();
   }
@@ -631,7 +663,7 @@
       if (msg && msg.type === "fca-ping") reply({ ok: true });
       if (msg && msg.type === "fca-show") { window.__fcaShow(); reply({ ok: true }); }
     });
-    chrome.storage.onChanged.addListener(async (_, area) => { if (area !== "sync") return; settings = await getSettings(); fillTemplates(); matches.clear(); scan(); });
+    chrome.storage.onChanged.addListener(async (_, area) => { if (area !== "sync") return; settings = await getSettings(); fillTemplates(); matches.clear(); matchedEls = new WeakSet(); scan(); });
     let t = null;
     observer = new MutationObserver((muts) => {
       if (!panel || muts.every((m) => panel.contains(m.target))) return;
