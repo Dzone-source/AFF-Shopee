@@ -194,14 +194,55 @@
     return /bình luận|comment|trả lời|reply|phản hồi/.test(l);
   }
 
-  function findBox(post) {
-    const inPost = [...post.querySelectorAll(BOX_SEL)].find(isCommentBox);
-    if (inPost) return inPost;
-    // Facebook đôi khi mở bài trong hộp thoại riêng: chỉ nhận hộp thoại chứa bài viết, không phải chat.
-    const dlg = [...document.querySelectorAll('div[role="dialog"]')].reverse()
-      .find((d) => !d.closest(NOT_POST_AREA) && !d.matches(NOT_POST_AREA) && d.querySelector('[role="article"], [aria-posinset]'));
-    return dlg ? [...dlg.querySelectorAll(BOX_SEL)].find(isCommentBox) || null : null;
+  function boxInPost(post) {
+    return [...post.querySelectorAll(BOX_SEL)].find(isCommentBox) || null;
   }
+
+  // ----- Hộp thoại bài viết (Facebook mở bài trong cửa sổ nổi khi bấm "Bình luận" ở trang tìm kiếm) -----
+  function postDialogs() {
+    return [...document.querySelectorAll('div[role="dialog"]')]
+      .filter((d) => d.isConnected && !d.closest("#fca-panel") && !d.matches(NOT_POST_AREA) && !d.closest(NOT_POST_AREA));
+  }
+
+  async function closePostDialogs() {
+    for (let i = 0; i < 3; i++) {
+      const open = postDialogs();
+      if (!open.length) return true;
+      for (const d of open) {
+        const btn = d.querySelector('[aria-label="Đóng"], [aria-label="Close"], [aria-label="Đóng hộp thoại"]');
+        if (btn) btn.click();
+        else d.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
+      }
+      await waitFor(() => !postDialogs().some((d) => open.includes(d)) || null, 3000);
+    }
+    return !postDialogs().length;
+  }
+
+  // Hộp thoại có đúng là của bài này không? So một đoạn nội dung bài với chữ trong hộp thoại.
+  function dialogMatchesPost(dlg, message) {
+    const probe = message.replace(/\s+/g, " ").trim().slice(0, 40);
+    if (probe.length < 12) return true; // bài quá ngắn để so: chấp nhận vì hộp thoại là mới mở cho bài này
+    return visibleText(dlg).includes(probe.slice(0, 25));
+  }
+
+  // Tìm ô bình luận CỦA ĐÚNG BÀI: trong bài, hoặc trong hộp thoại MỚI mở ra sau khi bấm "Bình luận".
+  async function findBoxFor(post, message) {
+    const inline = boxInPost(post);
+    if (inline) return { box: inline, dialog: null };
+    const before = new Set(postDialogs());
+    openCommentBox(post);
+    const found = await waitFor(() => {
+      const b = boxInPost(post);
+      if (b) return { box: b, dialog: null };
+      const dlg = postDialogs().find((d) => !before.has(d));
+      const db = dlg && [...dlg.querySelectorAll(BOX_SEL)].find(isCommentBox);
+      return db ? { box: db, dialog: dlg } : null;
+    }, 6000);
+    if (found && found.dialog && !dialogMatchesPost(found.dialog, message)) return { box: null, dialog: found.dialog, mismatch: true };
+    return found || { box: null, dialog: null };
+  }
+
+  const usedBoxes = new WeakSet(); // mỗi ô bình luận chỉ được gửi một lần
 
   function pressEnter(box) {
     const opts = { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true };
@@ -221,17 +262,27 @@
   }
 
   // Gửi một bình luận vào bài `id`. Trả về true nếu gửi được. Không kiểm tra thời gian chờ.
+  // Gửi một bình luận vào bài `id`. Trả về true nếu gửi được, false nếu bỏ qua, "abort" nếu phải dừng cả đợt.
   async function sendOne(id) {
     const m = matches.get(id);
     if (!m || m.done) return false;
     if (!document.contains(m.el)) { setStatus("Bài viết đã bị cuộn mất khỏi trang, bỏ qua."); m.done = true; return false; }
 
+    // Bài này đã bình luận (kể cả ở lần trước)? -> bỏ qua.
+    const st0 = await getState();
+    if (alreadyCommented(st0, m.keys || [id])) { m.done = true; return false; }
+
+    // Đóng mọi hộp thoại bài viết còn mở từ bài trước, để không gửi nhầm vào bài cũ.
+    if (!(await closePostDialogs())) { setStatus("Không đóng được cửa sổ bài viết đang mở. Dừng để tránh bình luận nhầm."); return "abort"; }
+
     m.el.scrollIntoView({ behavior: "smooth", block: "center" });
     await sleep(rand(600, 1200));
 
-    let box = findBox(m.el);
-    if (!box) { openCommentBox(m.el); box = await waitFor(() => findBox(m.el)); }
-    if (!box) { setStatus("Không tìm thấy ô bình luận của bài này, bỏ qua."); m.done = true; return false; }
+    const message = postMessage(m.el);
+    const { box, dialog, mismatch } = await findBoxFor(m.el, message);
+    if (mismatch) { await closePostDialogs(); setStatus("Cửa sổ mở ra không khớp với bài này, bỏ qua."); m.done = true; return false; }
+    if (!box) { await closePostDialogs(); setStatus("Không tìm thấy ô bình luận của bài này, bỏ qua."); m.done = true; return false; }
+    if (usedBoxes.has(box)) { await closePostDialogs(); setStatus("Phát hiện ô bình luận đã dùng — dừng để tránh bình luận lặp."); return "abort"; }
 
     const pick = tplSel && +tplSel.value >= 0 && settings.templates[+tplSel.value];
     const text = spin(pick || settings.templates[Math.floor(Math.random() * settings.templates.length)]);
@@ -242,6 +293,8 @@
     setStatus("Đã điền, đang gửi…");
     await sleep(rand(1200, 2500));
 
+    usedBoxes.add(box);
+    m.done = true; // đánh dấu trước khi gửi: dù kết quả thế nào cũng không thử lại bài này
     const before = box.innerText.trim();
     pressEnter(box);
     await sleep(1200);
@@ -250,15 +303,16 @@
       await sleep(1200);
     }
     const sent = !document.contains(box) || box.innerText.trim() === "";
-    if (!sent) { setStatus("Đã điền nhưng có vẻ chưa gửi được, bỏ qua bài này."); m.done = true; return false; }
 
+    // Lưu ngay là "đã bình luận" để không bao giờ bình luận lại bài này.
     const state = await getState();
-    state.lastCommentAt = Date.now();
-    state.countToday += 1;
-    const keys = m.keys || [id];
+    const keys = [...new Set([...(m.keys || [id]), ...(dialog ? ["t:" + postMessage(dialog).slice(0, 160)] : [])])].filter((k) => k !== "t:");
     state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys];
+    if (sent) { state.lastCommentAt = Date.now(); state.countToday += 1; }
     await saveState(state);
-    m.done = true;
+
+    if (dialog) { await sleep(rand(800, 1500)); await closePostDialogs(); }
+    if (!sent) { setStatus("Đã điền nhưng có vẻ chưa gửi được, bỏ qua bài này."); return false; }
     setStatus(`Đã gửi: "${text.slice(0, 60)}"`);
     return true;
   }
@@ -303,7 +357,9 @@
           continue;
         }
         misses = 0;
-        if (await sendOne(id)) {
+        const r = await sendOne(id);
+        if (r === "abort") { batch.stop = true; batch.reason = statusEl ? statusEl.textContent : ""; break; }
+        if (r === true) {
           batch.done += 1;
           if (batch.done < total) {
             const wait = settings.batchDelaySeconds * 1000 + rand(0, 8000);
@@ -313,7 +369,7 @@
           }
         }
       }
-      setStatus(`${batch.stop ? "Đã dừng" : "Xong đợt"}: gửi ${batch.done}/${total} bình luận.`);
+      setStatus(`${batch.stop ? "Đã dừng" : "Xong đợt"}: gửi ${batch.done}/${total} bình luận.` + (batch.reason ? " — " + batch.reason : ""));
     } finally {
       batch = null; sending = false; render();
     }

@@ -38,6 +38,9 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
 - Ở trang tìm kiếm (`/search/posts/?q=...`), từ khoá đang tìm được dùng tự động.
 - **Bài mới nhất trước**: trang tìm kiếm tự bật bộ lọc "Bài viết gần đây", trang nhóm tự chuyển sang "Mới nhất".
   Danh sách và đợt bình luận đi từ trên xuống (mới nhất trước). Tắt được trong Cài đặt.
+- **Cửa sổ bài viết**: khi Facebook mở bài trong cửa sổ nổi để bình luận, tiện ích chỉ dùng cửa sổ vừa mở cho đúng bài đó
+  (kiểm tra nội dung khớp), gửi xong thì đóng lại. Nếu không đóng được, hoặc gặp lại ô bình luận đã dùng, đợt sẽ dừng ngay
+  để không bình luận lặp vào một bài.
 - **Không bình luận lại**: tiện ích nhớ link + nội dung các bài đã bình luận (lưu trong trình duyệt);
   những bài đó bị bỏ qua (viền xanh nét đứt) kể cả sau khi tải lại trang.
 - Danh sách hiển thị "Tên người đăng: nội dung bài", đã lọc chữ ẩn/chữ chống bot của Facebook.
