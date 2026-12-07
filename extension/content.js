@@ -467,12 +467,18 @@
     return true;
   }
 
+  // Thời gian nghỉ giữa 2 lần chạy (chỉ khi lần trước đã chạy ĐỦ số bài).
+  function runRestLeft(state) {
+    if (state.batchRemaining > 0) return 0;
+    return Math.max(0, (state.lastBatchAt || 0) + settings.minIntervalMinutes * 60000 - Date.now());
+  }
+
   async function preflight() {
     if (sending) return false;
     const state = await getState();
-    const left = cooldownLeft(settings, state);
-    if (left === -1) { setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`); return false; }
-    if (left > 0) { setStatus(`Chưa tới lượt, chờ thêm ${fmt(left)}.`); return false; }
+    if (state.countToday >= settings.maxPerDay) { setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`); return false; }
+    const rest = runRestLeft(state);
+    if (rest > 0) { setStatus(`Đang nghỉ giữa 2 lần chạy, chạy lại được sau ${fmt(rest)}.`); return false; }
     if (!settings.templates.length) { setStatus("Chưa có mẫu bình luận. Mở Cài đặt để thêm."); return false; }
     return true;
   }
@@ -543,74 +549,79 @@
     if (["PageDown", "PageUp", "ArrowDown", "ArrowUp", " ", "Home", "End"].includes(e.key)) onUserScroll(e);
   }, { capture: true });
 
-  async function autoScrollTick() {
-    if (!settings.enabled || !settings.autoScroll) return;
-    if (batch || loading || sending) return;
-    if (document.visibilityState !== "visible") return;       // chỉ tab đang xem
-    if (location.href !== autoUrl) { autoUrl = location.href; autoPausedUntil = 0; }
-    if (Date.now() < autoPausedUntil) return;
-    if (Date.now() - lastUserInput < 6000) return;            // bạn đang tự cuộn: chờ ngừng tay
-    // Chỉ tự cuộn khi sẵn sàng bình luận: không trong thời gian nghỉ / đã đủ số trong ngày,
-    // và không ngay sau một bình luận (để trang ở lại bài vừa bình luận).
-    const st = await getState();
-    if (cooldownLeft(settings, st) !== 0) return;
-    if (Date.now() - (st.lastCommentAt || 0) < 15000) return;
-    const want = Math.max(1, settings.batchSize);
-    if (pendingCount() >= want) return;
-    const before = pendingCount();
-    await loadMore(want, true);
-    if (lastLoad.exhausted && pendingCount() === before) autoPausedUntil = Date.now() + 120000; // hết trang: nghỉ 2 phút
-  }
-
   // Đợt: bình luận lần lượt `batchSize` bài, mỗi bài cách nhau `batchDelaySeconds` giây.
   let batch = null; // { done, total, nextAt, stop }
+  // ===== NÚT CHẠY: tìm bài -> dừng ở bài -> bình luận -> (ở lại ~15s) -> tìm bài mới, dừng ở đó
+  //       -> chờ đủ thời gian giữa 2 bình luận -> bình luận -> lặp lại, đến khi đủ số bài / bấm Dừng.
+  async function waitUntil(t, phase) {
+    batch.phase = phase; batch.nextAt = t;
+    while (Date.now() < t && !batch.stop) { render(); await sleep(500); await refreshLock(); }
+    batch.nextAt = 0;
+  }
+
+  // Tìm bài kế tiếp; nếu chưa có thì tự cuộn cho Facebook tải thêm.
+  async function findNextPost() {
+    batch.phase = "find"; render();
+    let id = pickNext();
+    for (let tries = 0; !id && !batch.stop && tries < 8; tries++) {
+      await loadMore(1);
+      id = pickNext();
+      if (!id && lastLoad.exhausted) break;
+    }
+    return id;
+  }
+
   async function runBatch() {
     if (batch) { batch.stop = true; if (loading) loading.stop = true; setStatus("Đang dừng…"); return; }
-    if (loading) { // đang cuộn tìm bài: dừng cuộn rồi bắt đầu bình luận luôn
-      loading.stop = true;
-      await waitFor(() => (!loading ? true : null), 5000);
-    }
+    if (loading) { loading.stop = true; await waitFor(() => (!loading ? true : null), 5000); }
     if (!(await preflight())) return;
-    if (!(await acquireLock())) { setStatus("Một tab Facebook khác đang chạy đợt bình luận. Chờ tab đó xong hoặc dừng nó."); return; }
+    if (!(await acquireLock())) { setStatus("Một tab Facebook khác đang chạy. Chờ tab đó xong hoặc dừng nó."); return; }
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
-    batch = { done: 0, total, nextAt: 0, stop: false };
+    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find" };
     sending = true; render();
     try {
-      let misses = 0;
       while (batch.done < total && !batch.stop) {
         const state = await getState();
         if (state.countToday >= settings.maxPerDay) { setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`); break; }
-        let id = pickNext();
-        if (!id) {
-          // Bên dưới chưa có bài: cuộn xuống một chút để Facebook tải thêm rồi làm tiếp.
-          if (++misses > 2) { setStatus("Không còn bài khớp để bình luận."); break; }
-          await loadMore(1);
+
+        // Vừa bình luận xong: ở lại bài đó một lúc cho bạn thấy.
+        if (batch.done > 0) await waitUntil(Date.now() + 15000, "stay");
+        if (batch.stop) break;
+
+        // 1) Tìm bài mới và dừng ở đó.
+        setStatus("Đang tìm bài…");
+        const id = await findNextPost();
+        if (batch.stop) break;
+        if (!id) { setStatus("Không còn bài phù hợp trên trang."); break; }
+        const m = matches.get(id);
+        markCurrent(m.el);
+        await scrollToPost(m.el);
+
+        // 2) Chờ đủ thời gian kể từ bình luận trước (tìm bài đã nằm trong thời gian này).
+        const last = (await getState()).lastCommentAt || 0;
+        const due = last + settings.batchDelaySeconds * 1000 + (last ? rand(0, 8000) : 0);
+        if (due > Date.now()) {
+          setStatus("Đã tìm thấy bài. Chờ tới lượt bình luận…");
+          await waitUntil(due, "wait");
           if (batch.stop) break;
-          continue;
         }
-        misses = 0;
+
+        // 3) Bình luận.
+        batch.phase = "send"; render();
         await refreshLock();
         const r = await sendOne(id);
         if (r === "abort") { batch.stop = true; batch.reason = statusEl ? statusEl.textContent : ""; break; }
-        if (r === true) {
-          batch.done += 1;
-          if (batch.done < total) {
-            const wait = settings.batchDelaySeconds * 1000 + rand(0, 8000);
-            batch.nextAt = Date.now() + wait;
-            while (Date.now() < batch.nextAt && !batch.stop) { render(); await sleep(500); await refreshLock(); }
-            batch.nextAt = 0;
-          }
-        }
+        if (r === true) batch.done += 1;
       }
-      // Lưu tiến độ đợt: đủ -> bắt đầu nghỉ; chưa đủ -> lần bấm sau chạy tiếp phần còn lại ngay.
+      // Lưu tiến độ: đủ -> bắt đầu nghỉ; chưa đủ -> lần bấm sau chạy tiếp phần còn lại ngay.
       const st = await getState();
       if (batch.done >= total) { st.batchRemaining = 0; st.lastBatchAt = Date.now(); }
       else st.batchRemaining = total - batch.done;
       await saveState(st);
-      const tail = st.batchRemaining > 0 ? ` Bấm lại để bình luận tiếp ${st.batchRemaining} bài còn lại.` : "";
-      setStatus(`${batch.stop ? "Đã dừng" : "Xong đợt"}: gửi ${batch.done}/${total} bình luận.` + (batch.reason ? " — " + batch.reason : "") + tail);
+      const tail = st.batchRemaining > 0 ? ` Bấm ▶ để chạy tiếp ${st.batchRemaining} bài còn lại.` : "";
+      setStatus(`${batch.stop ? "Đã dừng" : "Xong"}: đã bình luận ${batch.done}/${total} bài.` + (batch.reason ? " — " + batch.reason : "") + tail);
     } finally {
       batch = null; sending = false; await releaseLock(); render();
       if (needRescan) rescanAll();
@@ -682,10 +693,7 @@
         </div>
         <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
         <button class="fca-big">▶ Điền & gửi bình luận</button>
-        <div class="fca-scrollrow">
-          <button class="fca-scroll">⬇ Cuộn tìm bài</button>
-          <label class="fca-auto" title="Tự cuộn tải bài khi chưa đủ bài cho một đợt"><input type="checkbox" class="fca-auto-cb"> Tự cuộn</label>
-        </div>
+
         <div class="fca-status"></div>
         <div class="fca-sub">Bài khớp từ khoá:</div>
         <div class="fca-list"></div>
@@ -750,12 +758,6 @@
         setStatus(r ? `Đã mở ${r.opened} tab tìm kiếm.` + (kws.length > 10 ? " (tối đa 10)" : "") : "Không mở được tab — hãy tải lại plugin.");
       });
     };
-    panel.querySelector(".fca-scroll").onclick = () => {
-      if (loading) { loading.stop = true; autoPausedUntil = Date.now() + 5 * 60000; setStatus("Đã dừng cuộn. Tự cuộn tạm nghỉ 5 phút."); return; }
-      loadMore(pendingCount() + Math.max(1, settings.batchSize));
-    };
-    const autoCb = panel.querySelector(".fca-auto-cb");
-    autoCb.onchange = () => { autoPausedUntil = 0; saveSettings({ autoScroll: autoCb.checked }); if (!autoCb.checked && loading && loading.auto) loading.stop = true; };
     panel.querySelector(".fca-toggle").onclick = () => setMin(true);
     panel.querySelector(".fca-bubble").onclick = () => setMin(false);
     if (ls.get("fca-min") === "1") panel.classList.add("fca-min");
@@ -775,7 +777,6 @@
     if (exIn && document.activeElement !== exIn) exIn.value = (settings.exactKeywords || []).join(", ");
     if (panel) {
       panel.querySelector(".fca-sort").value = settings.sortBy === "engagement" ? "engagement" : "recent";
-      panel.querySelector(".fca-auto-cb").checked = !!settings.autoScroll;
       const dl = panel.querySelector(".fca-delay"), bs = panel.querySelector(".fca-bsize");
       if (document.activeElement !== dl) dl.value = Math.round(settings.batchDelaySeconds / 30) / 2;
       if (document.activeElement !== bs) bs.value = settings.batchSize;
@@ -851,10 +852,6 @@
     infoEl.textContent = `Hôm nay ${state.countToday}/${settings.maxPerDay} · ${pending} bài chờ`;
     panel.querySelector(".fca-bubble").textContent = pending ? `💬 ${pending}` : "💬";
 
-    const sb = panel.querySelector(".fca-scroll");
-    sb.textContent = loading ? (loading.auto ? "■ Dừng tự cuộn" : "■ Dừng cuộn") : "⬇ Cuộn tìm bài";
-    sb.disabled = !!batch && !loading;
-    sb.classList.toggle("fca-stop", !!loading && !batch);
     const q = searchKeyword();
     const ex = settings.exactKeywords || [];
     panel.querySelector(".fca-kw-note").textContent = ex.length
@@ -866,16 +863,18 @@
     bigBtn.classList.toggle("fca-stop", !!batch);
     if (batch) {
       bigBtn.disabled = false;
-      bigBtn.textContent = `■ Dừng (${batch.done}/${batch.total}` +
-        (batch.nextAt ? ` · bài tiếp sau ${fmtLeft(batch.nextAt - Date.now())})` : " · đang gửi…)");
+      const ph = batch.phase === "find" ? "đang tìm bài…"
+        : batch.phase === "wait" ? `bình luận bài này sau ${fmtLeft(batch.nextAt - Date.now())}`
+        : batch.phase === "stay" ? "vừa bình luận xong"
+        : "đang gửi…";
+      bigBtn.textContent = `■ Dừng · ${batch.done}/${batch.total} · ${ph}`;
     } else {
-      bigBtn.disabled = !ready || !pending;
-      bigBtn.textContent = sending ? "⏳ Đang gửi…"
-        : left === -1 ? `Đã đạt ${settings.maxPerDay} bình luận hôm nay`
-        : left > 0 ? (state.batchRemaining > 0 ? `⏱ Bài tiếp sau ${fmt(left)}` : `⏱ Đợt tiếp theo sau ${fmt(left)}`)
-        : !pending ? "Chưa có bài khớp từ khoá"
-        : state.batchRemaining > 0 ? `▶ Bình luận tiếp ${Math.min(state.batchRemaining, n)} bài còn lại`
-        : `▶ Bình luận ${n} bài (cách ${fmtDelay(settings.batchDelaySeconds)})`;
+      const rest = runRestLeft(state);
+      bigBtn.disabled = state.countToday >= settings.maxPerDay || rest > 0;
+      bigBtn.textContent = state.countToday >= settings.maxPerDay ? `Đã đạt ${settings.maxPerDay} bình luận hôm nay`
+        : rest > 0 ? `⏱ Chạy lại được sau ${fmt(rest)}`
+        : state.batchRemaining > 0 ? `▶ Chạy tiếp (${Math.min(state.batchRemaining, n)} bài còn lại)`
+        : `▶ Chạy (${n} bài, cách ${fmtDelay(settings.batchDelaySeconds)})`;
     }
 
     const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).sort(orderFn()).slice(0, 30);
@@ -894,14 +893,11 @@
       const row = document.createElement("div");
       row.className = "fca-item" + (m.done ? " fca-done" : "");
       row.innerHTML = `<div class="fca-snip"></div><div class="fca-actions">
-        <button class="fca-go">Xem</button><button class="fca-send"></button></div>`;
+        <button class="fca-go">Xem</button><span class="fca-state"></span></div>`;
       row.querySelector(".fca-snip").textContent = `[${m.kw}] ${m.snippet}`;
       const et = engText(m.eng);
       if (et) { const eb = document.createElement("div"); eb.className = "fca-eng"; eb.textContent = et; row.querySelector(".fca-snip").after(eb); }
-      const send = row.querySelector(".fca-send");
-      send.textContent = m.done ? "Đã gửi ✓" : "Điền & gửi";
-      send.disabled = m.done || !ready;
-      send.onclick = () => fillAndSend(id);
+      row.querySelector(".fca-state").textContent = m.done ? "✓ đã bình luận" : m.el === currentEl && batch ? "◀ bài đang chọn" : "";
       row.querySelector(".fca-go").onclick = () => { markCurrent(m.el); scrollToPost(m.el); };
       listEl.appendChild(row);
     }
@@ -939,7 +935,7 @@
     const kwDesc = (settings.exactKeywords && settings.exactKeywords.length)
       ? `chứa chính xác "${settings.exactKeywords.join('", "')}" (ô viền cam)`
       : `chứa ${settings.exactMatch ? "chính xác " : ""}"${activeKeywords().join('", "') || "(chưa có từ khoá)"}"`;
-    lines.push(`Tìm thấy ${st.posts} bài trên trang.` + (settings.autoScroll ? (Date.now() < autoPausedUntil ? " (tự cuộn đang nghỉ)" : loading && loading.auto ? " Đang tự cuộn tìm thêm…" : "") : ""));
+    lines.push(`Tìm thấy ${st.posts} bài trên trang.` + (loading ? " Đang cuộn tìm thêm…" : " Bấm ▶ Chạy để tự cuộn tìm bài."));
     if (!st.posts) lines.push("→ Không nhận ra bài nào: hãy cuộn xuống cho Facebook tải bài, hoặc bấm 📋 bên dưới và gửi cho người hỗ trợ.");
     if (st.outside) lines.push(`→ ${st.outside} khung bị bỏ vì nằm ngoài cột bài viết (chat, thanh bên).`);
     if (st.noText) lines.push(`→ ${st.noText} bài chưa đọc được nội dung (đang tải, hoặc chỉ có ảnh/video).`);
@@ -1036,7 +1032,6 @@
     });
     observer.observe(document.body, { childList: true, subtree: true });
     ticker = setInterval(() => render().catch(() => {}), 1000);
-    autoTicker = setInterval(() => autoScrollTick().catch(() => {}), 3000);
     scan();
   }
 

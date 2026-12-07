@@ -1,7 +1,7 @@
 # FB Comment Assistant (Chrome extension)
 
-Tiện ích Chrome tìm bài viết Facebook theo từ khoá. Bấm **Điền & gửi** trên bảng nổi để tiện ích
-điền bình luận từ mẫu và tự nhấn Enter. Mỗi bình luận cần một lần bấm, có giới hạn tần suất và số lượng mỗi ngày.
+Tiện ích Chrome tìm bài viết Facebook theo từ khoá và bình luận từ mẫu. Chỉ có **một nút ▶ Chạy**:
+mỗi lần bấm, tiện ích bình luận tối đa "bài/lần" bài (≤ 20), cách nhau 5 phút, có giới hạn số bình luận mỗi ngày.
 
 ## Cài đặt (lần đầu)
 1. Tải ZIP rồi giải nén vào **một thư mục cố định** (ví dụ `C:\FB-Comment-Assistant`):
@@ -32,31 +32,26 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
     Ngưỡng chia sẻ ↗ chỉnh trong Cài đặt.
   - Nút **🔎 Tìm tất cả**: mở mỗi từ khoá một tab tìm kiếm "Bài viết gần đây" (tối đa 10 tab).
     Mỗi lúc chỉ MỘT tab được chạy đợt bình luận (khoá dùng chung), nên khoảng cách & giới hạn ngày vẫn đúng.
-  - Nút lớn **▶ Bình luận 5 bài (cách 60s)**: một lần bấm chạy một đợt, lần lượt điền & gửi vào 5 bài khớp,
-    mỗi bài cách nhau **5 phút** (mặc định, +0–8s ngẫu nhiên). Chỉnh nhanh trên cửa sổ nổi:
-    **⏱ Cách [5] phút/bài · [5] bài/lần**. Bình luận bài đầu tiên ngay, rồi cuộn xuống bài kế tiếp bên dưới;
-    chỉ khi bên dưới chưa có bài mới cuộn thêm để Facebook tải.
-    Bấm lại (**■ Dừng**) để dừng giữa chừng. Đợt dừng giữa chừng (hoặc hết bài) thì lần bấm sau
-    **chạy tiếp số bài còn lại** ngay; chỉ khi đợt chạy đủ mới phải nghỉ theo "Nghỉ giữa 2 đợt".
+  - **Một nút duy nhất ▶ Chạy** — mỗi lần bấm chạy vòng lặp:
+    1. **Tìm bài**: tự cuộn trang tới bài khớp đầu tiên, dừng ở đó (viền xanh).
+    2. **Bình luận** bài đó (điền mẫu ngẫu nhiên + Enter).
+    3. Ở lại bài vừa bình luận ~15 giây, rồi **tìm bài mới** và **dừng ở bài mới**.
+    4. Chờ đủ **5 phút** kể từ bình luận trước (nút hiện "bình luận bài này sau m:ss"), rồi bình luận.
+    5. Lặp lại tới khi đủ số **bài/lần**, hết bài trên trang, đủ giới hạn ngày, hoặc bạn bấm **■ Dừng**.
+    Chỉnh nhanh trên cửa sổ nổi: **⏱ Cách [5] phút/bài · [5] bài/lần**. Dừng giữa chừng (hoặc hết bài) thì
+    lần bấm sau **chạy tiếp số bài còn lại**; chạy đủ thì nghỉ theo "Nghỉ giữa 2 đợt" rồi mới bấm chạy lại được.
   - Khi bình luận bài nào, trang được **kéo tới đúng bài đó** (đầu bài ngay dưới thanh trên cùng, chờ tới khi
     bài đứng yên — nếu Facebook tải thêm nội dung làm xô lệch thì kéo lại), bài được **viền xanh**; sau khi gửi
     (kể cả khi bình luận trong cửa sổ bài viết) trang vẫn ở lại bài đó. Nút **Xem** cũng kéo tới bài theo cách này.
   - Chỉ đọc bài viết trong cột nội dung chính; bỏ qua cửa sổ chat/Messenger, thanh bên, thông báo.
     Chỉ điền vào ô có nhãn "bình luận/comment", không bao giờ điền vào ô nhắn tin.
-  - **Tự cuộn** (bật sẵn, ô ☑ cạnh nút cuộn): khi chưa đủ bài cho một đợt, tiện ích tự cuộn tải bài — không cần bấm.
-    Bạn tự lăn chuột / vuốt / bấm phím thì nó nhường, chờ bạn ngừng tay ~6 giây mới cuộn tiếp. Hết trang thì nghỉ 2 phút.
-    Chỉ chạy ở tab đang xem, và chỉ khi tiện ích sẵn sàng bình luận: không chạy trong lúc đang chạy đợt,
-    trong thời gian nghỉ giữa 2 đợt, khi đã đủ số bình luận trong ngày, hay ngay sau khi vừa bình luận
-    (để trang ở lại bài vừa bình luận).
   - Khi chưa có bài phù hợp, danh sách ghi rõ **bài bị loại ở bước nào** (không chứa từ khoá, chưa đủ tương tác,
     đã bình luận...) và có nút **📋 Chép thông tin chẩn đoán** (không chứa nội dung bài) để gửi người hỗ trợ.
-  - Nút **⬇ Cuộn tìm bài**: tự cuộn trang để Facebook tải thêm bài, dừng khi đủ số bài cho một đợt
-    hoặc khi hết bài. Bấm lại để dừng. (Không bắt buộc: đợt bình luận tự cuộn dần khi cần.)
   - Ô chọn mẫu: "🎲 Mẫu ngẫu nhiên" hoặc một mẫu cụ thể.
-  - Danh sách bài khớp, mỗi bài có nút Xem / Điền & gửi riêng.
+  - Danh sách bài khớp, mỗi bài có nút **Xem** (kéo tới bài), ghi ✓ khi đã bình luận.
 
 ![Cửa sổ nổi](screenshot-panel.png)
-- Bấm **Điền & gửi**: tiện ích cuộn tới bài, mở ô bình luận, điền mẫu ngẫu nhiên (spintax) và nhấn Enter.
+- Khi bình luận: tiện ích mở ô bình luận của bài, điền mẫu ngẫu nhiên (spintax) và nhấn Enter.
   Nếu Enter không gửi được thì thử bấm nút gửi. Nếu vẫn chưa gửi được, bảng báo để bạn nhấn tay.
 - Không thấy cửa sổ nổi? Bấm biểu tượng tiện ích → popup cho biết tiện ích có đang chạy trên tab không;
   bấm **🪟 Hiện cửa sổ nổi trên tab này** để nạp ngay. Chạy được trên www./web./m.facebook.com.
