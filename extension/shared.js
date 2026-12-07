@@ -12,6 +12,7 @@ var DEFAULT_SETTINGS = {
   minIntervalMinutes: 30,  // nghỉ tối thiểu giữa 2 đợt (phút)
   maxPerDay: 10,           // tối đa số bình luận mỗi ngày
   skipCommented: true,     // bỏ qua bài đã bình luận
+  exactMatch: true,        // chỉ bình luận bài chứa NGUYÊN cụm từ khoá
   sortRecent: true         // tự chuyển sang "Bài viết gần đây" (tìm kiếm) / "Mới nhất" (nhóm)
 };
 

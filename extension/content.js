@@ -158,13 +158,25 @@
     return q ? [q, ...settings.keywords] : settings.keywords;
   }
 
+  // Chuẩn hoá: Unicode NFC (chữ có dấu gõ kiểu nào cũng như nhau), chữ thường, gộp khoảng trắng.
+  const norm = (t) => (t || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+  const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  // Cụm từ phải xuất hiện NGUYÊN VẸN và đứng thành từ riêng:
+  // "mất xe" khớp "bị mất xe tối qua" nhưng KHÔNG khớp "mất xem", "xe bị mất", "mat xe".
+  function hasPhrase(text, kw) {
+    const k = norm(kw);
+    if (!k) return false;
+    const re = new RegExp("(^|[^\\p{L}\\p{N}])" + escapeRe(k).replace(/ /g, "\\s+") + "(?=$|[^\\p{L}\\p{N}])", "u");
+    return re.test(norm(text));
+  }
+
   function matchKeyword(text) {
-    const t = text.toLowerCase();
-    if (settings.excludeKeywords.some((k) => k && t.includes(k.toLowerCase()))) return null;
-    const found = activeKeywords().find((k) => k && t.includes(k.toLowerCase()));
-    if (found) return found;
-    // Kết quả tìm kiếm của Facebook có thể không chứa nguyên cụm từ: coi mọi bài ở trang tìm kiếm là khớp.
-    return searchKeyword();
+    const t = norm(text);
+    if (settings.excludeKeywords.some((k) => k && t.includes(norm(k)))) return null;
+    if (settings.exactMatch) return activeKeywords().find((k) => hasPhrase(t, k)) || null;
+    // Chế độ gần đúng (cũ): chứa chuỗi là được; ở trang tìm kiếm coi mọi kết quả là khớp.
+    return activeKeywords().find((k) => k && t.includes(norm(k))) || searchKeyword();
   }
 
   // ---------- Thao tác bình luận ----------
@@ -623,7 +635,7 @@
       const message = postMessage(el);
       if (message.length < 10) continue; // khung đang tải / quảng cáo / không có nội dung: chờ lần quét sau
       const author = postAuthor(el);
-      const kw = matchKeyword(author + " " + message);
+      const kw = matchKeyword(message); // chỉ xét nội dung bài, không xét tên người đăng
       if (!kw) continue;
       if (matchedEls.has(el)) continue; // khung này đã có trong danh sách (dù nội dung đổi)
       // Bỏ khung lồng trong / bao ngoài một bài đã có (cùng một bài).

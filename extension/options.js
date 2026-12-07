@@ -11,6 +11,7 @@
   $("batchDelaySeconds").value = s.batchDelaySeconds;
   $("skipCommented").checked = s.skipCommented;
   $("sortRecent").checked = s.sortRecent;
+  $("exactMatch").checked = s.exactMatch;
 
   $("save").onclick = async () => {
     await saveSettings({
@@ -22,7 +23,8 @@
       batchSize: Math.min(20, Math.max(1, +$("batchSize").value || 1)),
       batchDelaySeconds: Math.max(30, +$("batchDelaySeconds").value || 60),
       skipCommented: $("skipCommented").checked,
-      sortRecent: $("sortRecent").checked
+      sortRecent: $("sortRecent").checked,
+      exactMatch: $("exactMatch").checked
     });
     $("saved").textContent = "Đã lưu ✓";
     setTimeout(() => ($("saved").textContent = ""), 2000);
