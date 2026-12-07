@@ -27,6 +27,8 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
     Bấm lại (**■ Dừng**) để dừng giữa chừng. Sau một đợt phải nghỉ theo "Nghỉ giữa 2 đợt".
   - Chỉ đọc bài viết trong cột nội dung chính; bỏ qua cửa sổ chat/Messenger, thanh bên, thông báo.
     Chỉ điền vào ô có nhãn "bình luận/comment", không bao giờ điền vào ô nhắn tin.
+  - Nút **⬇ Cuộn tìm bài**: tự cuộn trang để Facebook tải thêm bài, dừng khi đủ số bài cho một đợt
+    hoặc khi hết bài. Bấm lại để dừng. Khi chạy đợt mà chưa đủ bài, tiện ích cũng tự cuộn tải thêm.
   - Ô chọn mẫu: "🎲 Mẫu ngẫu nhiên" hoặc một mẫu cụ thể.
   - Danh sách bài khớp, mỗi bài có nút Xem / Điền & gửi riêng.
 
