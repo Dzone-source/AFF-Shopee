@@ -43,9 +43,15 @@
   fetch("https://raw.githubusercontent.com/dzone-source/aff-shopee/HEAD/extension/manifest.json", { cache: "no-store" })
     .then((r) => r.json())
     .then((m) => {
-      $("upd").textContent = newer(m.version, cur)
-        ? `🆕 Có bản mới v${m.version}. Bấm đúp file update.bat trong thư mục plugin, rồi bấm "Tải lại plugin".`
-        : "✅ Đang dùng bản mới nhất.";
+      if (newer(m.version, cur)) {
+        $("upd").innerHTML = `<div style="background:#fff3cd;border:1px solid #f5a623;border-radius:6px;padding:6px 8px;color:#222">
+          <b>🆕 Có bản mới v${m.version}</b> (đang dùng v${cur})<br>
+          1. Mở thư mục plugin (dòng "Loaded from / Đã tải từ" trong chrome://extensions)<br>
+          2. Bấm đúp <b>update.bat</b>, chờ báo THANH CONG<br>
+          3. Bấm nút <b>🔄 Tải lại plugin</b> bên dưới</div>`;
+      } else {
+        $("upd").textContent = "✅ Đang dùng bản mới nhất.";
+      }
     })
     .catch(() => { $("upd").textContent = ""; });
   $("opts").onclick = (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); };
