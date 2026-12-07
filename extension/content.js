@@ -584,7 +584,7 @@
     try {
       while (batch.done < total && !batch.stop) {
         const state = await getState();
-        if (state.countToday >= settings.maxPerDay) { setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`); break; }
+        if (state.countToday >= settings.maxPerDay) { batch.reason = `Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`; break; }
 
         // Vừa bình luận xong: ở lại bài đó một lúc cho bạn thấy.
         if (batch.done > 0) await waitUntil(Date.now() + 15000, "stay");
@@ -594,7 +594,7 @@
         setStatus("Đang tìm bài…");
         const id = await findNextPost();
         if (batch.stop) break;
-        if (!id) { setStatus("Không còn bài phù hợp trên trang."); break; }
+        if (!id) { batch.reason = "Không còn bài phù hợp trên trang (mở tab tìm kiếm khác hoặc đổi từ khoá)."; break; }
         const m = matches.get(id);
         markCurrent(m.el);
         await scrollToPost(m.el);
