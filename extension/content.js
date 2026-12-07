@@ -315,6 +315,41 @@
     return !!btn;
   }
 
+  // ---------- Kéo trang tới bài đang bình luận ----------
+  const HEADER_OFFSET = 72; // chừa thanh xanh trên cùng của Facebook
+  let currentEl = null;
+  function markCurrent(el) {
+    if (currentEl && currentEl !== el) currentEl.classList.remove("fca-current");
+    currentEl = el;
+    if (el) el.classList.add("fca-current");
+  }
+  // Kéo trang để đầu bài nằm ngay dưới thanh trên cùng, và CHỜ tới khi bài đứng yên ở đó
+  // (Facebook tải ảnh / bài khác có thể xô bài đi trong lúc cuộn -> kéo lại).
+  async function scrollToPost(el, timeout = 5000) {
+    const end = Date.now() + timeout;
+    let stable = 0;
+    while (Date.now() < end && el && document.contains(el)) {
+      const top = el.getBoundingClientRect().top;
+      const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      if (Math.abs(top - HEADER_OFFSET) < 8 || (atBottom && top >= 0 && top < window.innerHeight)) {
+        if (++stable >= 3) return true;
+      } else {
+        stable = 0;
+        window.scrollTo({ top: window.scrollY + top - HEADER_OFFSET, behavior: "smooth" });
+      }
+      await sleep(200);
+    }
+    return false;
+  }
+  // Kéo vừa đủ để thấy một phần tử (ví dụ ô bình luận ở cuối bài dài), không nhảy lung tung.
+  function keepVisible(node) {
+    if (!node || !document.contains(node)) return;
+    const r = node.getBoundingClientRect();
+    if (r.top < HEADER_OFFSET || r.bottom > window.innerHeight - 16) {
+      window.scrollBy({ top: r.top - window.innerHeight / 2, behavior: "smooth" });
+    }
+  }
+
   // Gửi một bình luận vào bài `id`. Trả về true nếu gửi được. Không kiểm tra thời gian chờ.
   // Gửi một bình luận vào bài `id`. Trả về true nếu gửi được, false nếu bỏ qua, "abort" nếu phải dừng cả đợt.
   async function sendOne(id) {
@@ -329,8 +364,10 @@
     // Đóng mọi hộp thoại bài viết còn mở từ bài trước, để không gửi nhầm vào bài cũ.
     if (!(await closePostDialogs())) { setStatus("Không đóng được cửa sổ bài viết đang mở. Dừng để tránh bình luận nhầm."); return "abort"; }
 
-    m.el.scrollIntoView({ behavior: "smooth", block: "center" });
-    await sleep(rand(600, 1200));
+    markCurrent(m.el);
+    setStatus("Đang kéo tới bài…");
+    await scrollToPost(m.el);
+    await sleep(rand(400, 800));
 
     const message = postMessage(m.el);
     const { box, dialog, mismatch } = await findBoxFor(m.el, message);
@@ -346,7 +383,8 @@
 
     const pick = tplSel && +tplSel.value >= 0 && settings.templates[+tplSel.value];
     const text = spin(pick || settings.templates[Math.floor(Math.random() * settings.templates.length)]);
-    box.focus();
+    box.focus({ preventScroll: true }); // không để trình duyệt tự nhảy trang
+    if (!dialog) keepVisible(box);
     await sleep(rand(300, 700));
     document.execCommand("selectAll", false, null);
     document.execCommand("insertText", false, text);
@@ -372,6 +410,8 @@
     await saveState(state);
 
     if (dialog) { await sleep(rand(800, 1500)); await closePostDialogs(); }
+    await scrollToPost(m.el, 3000); // sau khi gửi (và đóng cửa sổ bài), kéo trang về lại đúng bài đó
+    if (!dialog) keepVisible(box);
     if (!sent) { setStatus("Đã điền nhưng có vẻ chưa gửi được, bỏ qua bài này."); return false; }
     setStatus(`Đã gửi: "${text.slice(0, 60)}"`);
     return true;
@@ -741,7 +781,7 @@
       send.textContent = m.done ? "Đã gửi ✓" : "Điền & gửi";
       send.disabled = m.done || !ready;
       send.onclick = () => fillAndSend(id);
-      row.querySelector(".fca-go").onclick = () => m.el.scrollIntoView({ behavior: "smooth", block: "center" });
+      row.querySelector(".fca-go").onclick = () => { markCurrent(m.el); scrollToPost(m.el); };
       listEl.appendChild(row);
     }
   }

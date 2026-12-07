@@ -37,6 +37,9 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
     chỉ khi bên dưới chưa có bài mới cuộn thêm để Facebook tải.
     Bấm lại (**■ Dừng**) để dừng giữa chừng. Đợt dừng giữa chừng (hoặc hết bài) thì lần bấm sau
     **chạy tiếp số bài còn lại** ngay; chỉ khi đợt chạy đủ mới phải nghỉ theo "Nghỉ giữa 2 đợt".
+  - Khi bình luận bài nào, trang được **kéo tới đúng bài đó** (đầu bài ngay dưới thanh trên cùng, chờ tới khi
+    bài đứng yên — nếu Facebook tải thêm nội dung làm xô lệch thì kéo lại), bài được **viền xanh**; sau khi gửi
+    (kể cả khi bình luận trong cửa sổ bài viết) trang vẫn ở lại bài đó. Nút **Xem** cũng kéo tới bài theo cách này.
   - Chỉ đọc bài viết trong cột nội dung chính; bỏ qua cửa sổ chat/Messenger, thanh bên, thông báo.
     Chỉ điền vào ô có nhãn "bình luận/comment", không bao giờ điền vào ô nhắn tin.
   - Nút **⬇ Cuộn tìm bài**: tự cuộn trang để Facebook tải thêm bài, dừng khi đủ số bài cho một đợt
