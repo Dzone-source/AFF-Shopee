@@ -111,6 +111,7 @@
     if (!document.contains(m.el)) return setStatus("Bài viết đã bị cuộn mất khỏi trang, hãy cuộn lại tới bài đó.");
 
     sending = true;
+    render();
     try {
       m.el.scrollIntoView({ behavior: "smooth", block: "center" });
       await sleep(rand(600, 1200));
@@ -119,7 +120,8 @@
       if (!box) { openCommentBox(m.el); box = await waitFor(() => findBox(m.el)); }
       if (!box) return setStatus("Không tìm thấy ô bình luận. Hãy mở ô bình luận thủ công rồi bấm lại.");
 
-      const text = spin(settings.templates[Math.floor(Math.random() * settings.templates.length)]);
+      const pick = tplSel && +tplSel.value >= 0 && settings.templates[+tplSel.value];
+      const text = spin(pick || settings.templates[Math.floor(Math.random() * settings.templates.length)]);
       box.focus();
       await sleep(rand(300, 700));
       document.execCommand("selectAll", false, null);
@@ -149,28 +151,106 @@
     }
   }
 
-  // ---------- Bảng nổi ----------
-  let panel, listEl, statusEl, headEl;
+  // ---------- Cửa sổ nổi ----------
+  const ls = {
+    get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} }
+  };
+  let panel, listEl, statusEl, infoEl, bigBtn, tplSel;
   const fmt = (ms) => (ms >= 60000 ? Math.ceil(ms / 60000) + " phút" : Math.ceil(ms / 1000) + "s");
 
   function buildPanel() {
     panel = document.createElement("div");
     panel.id = "fca-panel";
     panel.innerHTML = `
-      <div class="fca-head"><b>💬 Comment Assistant</b><span class="fca-toggle">–</span></div>
+      <div class="fca-head" title="Kéo để di chuyển">
+        <b>💬 Comment Assistant</b>
+        <span><span class="fca-btn-ico fca-toggle" title="Thu nhỏ">–</span></span>
+      </div>
       <div class="fca-body">
         <div class="fca-info"></div>
-        <div class="fca-list"></div>
+        <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
+        <button class="fca-big">▶ Điền & gửi bình luận</button>
         <div class="fca-status"></div>
-      </div>`;
+        <div class="fca-sub">Bài khớp từ khoá:</div>
+        <div class="fca-list"></div>
+      </div>
+      <div class="fca-bubble" title="Mở Comment Assistant">💬</div>`;
     document.body.appendChild(panel);
     listEl = panel.querySelector(".fca-list");
     statusEl = panel.querySelector(".fca-status");
-    headEl = panel.querySelector(".fca-info");
-    panel.querySelector(".fca-toggle").onclick = () => panel.classList.toggle("fca-min");
+    infoEl = panel.querySelector(".fca-info");
+    bigBtn = panel.querySelector(".fca-big");
+    tplSel = panel.querySelector(".fca-tpl");
+
+    bigBtn.onclick = () => sendNext();
+    panel.querySelector(".fca-toggle").onclick = () => setMin(true);
+    panel.querySelector(".fca-bubble").onclick = () => setMin(false);
+    if (ls.get("fca-min") === "1") panel.classList.add("fca-min");
+    fillTemplates();
+    makeDraggable(panel, panel.querySelector(".fca-head"));
+  }
+
+  function setMin(v) {
+    panel.classList.toggle("fca-min", v);
+    ls.set("fca-min", v ? "1" : "0");
+  }
+
+  function fillTemplates() {
+    const cur = tplSel.value;
+    tplSel.innerHTML = `<option value="-1">🎲 Mẫu ngẫu nhiên</option>` +
+      settings.templates.map((t, i) => `<option value="${i}"></option>`).join("");
+    settings.templates.forEach((t, i) => (tplSel.options[i + 1].textContent = t.slice(0, 50)));
+    if ([...tplSel.options].some((o) => o.value === cur)) tplSel.value = cur;
+  }
+
+  function makeDraggable(el, handle) {
+    const saved = JSON.parse(ls.get("fca-pos") || "null");
+    if (saved) { el.style.left = saved.x + "px"; el.style.top = saved.y + "px"; el.style.right = "auto"; el.style.bottom = "auto"; }
+    let sx, sy, ox, oy, drag = false;
+    const start = (e) => {
+      if (e.target.closest(".fca-btn-ico")) return;
+      drag = true; const r = el.getBoundingClientRect();
+      sx = e.clientX; sy = e.clientY; ox = r.left; oy = r.top; e.preventDefault();
+    };
+    handle.addEventListener("mousedown", start);
+    el.querySelector(".fca-bubble").addEventListener("mousedown", (e) => { start(e); drag = "bubble"; el._moved = false; });
+    document.addEventListener("mousemove", (e) => {
+      if (!drag) return;
+      const x = Math.min(window.innerWidth - 60, Math.max(0, ox + e.clientX - sx));
+      const y = Math.min(window.innerHeight - 40, Math.max(0, oy + e.clientY - sy));
+      if (Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 4) el._moved = true;
+      Object.assign(el.style, { left: x + "px", top: y + "px", right: "auto", bottom: "auto" });
+    });
+    document.addEventListener("mouseup", () => {
+      if (!drag) return; drag = false;
+      const r = el.getBoundingClientRect();
+      ls.set("fca-pos", JSON.stringify({ x: r.left, y: r.top }));
+    });
+    // Không mở cửa sổ nếu vừa kéo bong bóng
+    el.querySelector(".fca-bubble").addEventListener("click", (e) => { if (el._moved) { e.stopImmediatePropagation(); el._moved = false; } }, true);
   }
 
   function setStatus(t) { if (statusEl) statusEl.textContent = t; }
+
+  // Chọn bài để bình luận: bài khớp chưa gửi gần giữa màn hình nhất.
+  function pickNext() {
+    const mid = window.innerHeight / 2;
+    let best = null, bestD = Infinity;
+    for (const [id, m] of matches) {
+      if (m.done || !document.contains(m.el)) continue;
+      const r = m.el.getBoundingClientRect();
+      const d = Math.abs(r.top + Math.min(r.height, 300) / 2 - mid);
+      if (d < bestD) { bestD = d; best = id; }
+    }
+    return best;
+  }
+
+  function sendNext() {
+    const id = pickNext();
+    if (!id) return setStatus("Chưa có bài khớp từ khoá trên trang. Cuộn thêm hoặc dùng \"Tìm bài\" trong popup.");
+    fillAndSend(id);
+  }
 
   async function render() {
     if (!panel) return;
@@ -178,9 +258,16 @@
     const state = await getState();
     const left = cooldownLeft(settings, state);
     const ready = left === 0 && !sending;
-    headEl.textContent = `Hôm nay ${state.countToday}/${settings.maxPerDay} · ` +
-      (left === -1 ? "đã đạt giới hạn" : left > 0 ? `lượt tiếp sau ${fmt(left)}` : "sẵn sàng") +
-      ` · ${matches.size} bài khớp`;
+    const pending = [...matches.values()].filter((m) => !m.done && document.contains(m.el)).length;
+    infoEl.textContent = `Hôm nay ${state.countToday}/${settings.maxPerDay} · ${pending} bài chờ`;
+    panel.querySelector(".fca-bubble").textContent = pending ? `💬 ${pending}` : "💬";
+
+    bigBtn.disabled = !ready || !pending;
+    bigBtn.textContent = sending ? "⏳ Đang gửi…"
+      : left === -1 ? `Đã đạt ${settings.maxPerDay} bình luận hôm nay`
+      : left > 0 ? `⏱ Lượt tiếp sau ${fmt(left)}`
+      : !pending ? "Chưa có bài khớp từ khoá"
+      : "▶ Điền & gửi bình luận";
 
     const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).slice(-30).reverse();
     if (!items.length) {
@@ -225,7 +312,7 @@
   async function init() {
     settings = await getSettings();
     buildPanel();
-    chrome.storage.onChanged.addListener(async () => { settings = await getSettings(); matches.clear(); scan(); });
+    chrome.storage.onChanged.addListener(async (_, area) => { if (area !== "sync") return; settings = await getSettings(); fillTemplates(); matches.clear(); scan(); });
     let t = null;
     new MutationObserver((muts) => {
       if (muts.every((m) => panel.contains(m.target))) return;

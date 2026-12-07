@@ -10,7 +10,12 @@ Tiện ích Chrome tìm bài viết Facebook theo từ khoá. Bấm **Điền & 
 
 ## Sử dụng
 - **Popup** (biểu tượng trên thanh công cụ): bật/tắt, chọn từ khoá rồi bấm "Tìm bài" để mở trang tìm kiếm bài viết.
-- Bảng nổi **💬 Comment Assistant** ở góc dưới bên phải liệt kê các bài khớp từ khoá (bài cũng được viền cam).
+- Cửa sổ nổi **💬 Comment Assistant** (góc dưới bên phải, kéo thả được, thu nhỏ thành bong bóng 💬):
+  - Nút lớn **▶ Điền & gửi bình luận**: tự chọn bài khớp từ khoá gần giữa màn hình nhất rồi điền và gửi.
+  - Ô chọn mẫu: "🎲 Mẫu ngẫu nhiên" hoặc một mẫu cụ thể.
+  - Danh sách bài khớp, mỗi bài có nút Xem / Điền & gửi riêng.
+
+![Cửa sổ nổi](screenshot-panel.png)
 - Bấm **Điền & gửi**: tiện ích cuộn tới bài, mở ô bình luận, điền mẫu ngẫu nhiên (spintax) và nhấn Enter.
   Nếu Enter không gửi được thì thử bấm nút gửi. Nếu vẫn chưa gửi được, bảng báo để bạn nhấn tay.
 - Nếu không thấy bảng nổi: tải lại tab Facebook (F5) sau khi cài/cập nhật tiện ích.
