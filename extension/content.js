@@ -346,7 +346,6 @@
 
   // ---------- Cuộn trang để tải thêm bài ----------
   let loading = null; // { stop }
-  let preloading = false, loadStopped = false; // đang cuộn tìm bài trước khi chạy đợt
   const pendingCount = () => [...matches.values()].filter((m) => !m.done && document.contains(m.el)).length;
 
   // Cuộn mượt một đoạn (chia nhỏ để Facebook kịp tải nội dung).
@@ -381,7 +380,6 @@
       }
       await scan();
       const have = pendingCount();
-      loadStopped = loading.stop;
       if (loading.stop) setStatus(`Đã dừng cuộn (${have} bài chờ).`);
       else if (have >= want) setStatus(`Đã tìm đủ ${have} bài.`);
       return have;
@@ -399,15 +397,6 @@
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
-    if (pendingCount() < total) {
-      preloading = true;
-      try {
-        const have = await loadMore(total);
-        if (loadStopped) { setStatus("Đã dừng."); return; }
-        if (!have) { setStatus("Không tìm thấy bài khớp để bình luận."); return; }
-        window.scrollTo({ top: 0, behavior: "smooth" }); await sleep(800); // quay lại đầu: bắt đầu từ bài mới nhất
-      } finally { preloading = false; }
-    }
     batch = { done: 0, total, nextAt: 0, stop: false };
     sending = true; render();
     try {
@@ -417,9 +406,10 @@
         if (state.countToday >= settings.maxPerDay) { setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`); break; }
         let id = pickNext();
         if (!id) {
-          // Hết bài đã tải: cuộn xuống để Facebook tải thêm.
+          // Bên dưới chưa có bài: cuộn xuống một chút để Facebook tải thêm rồi làm tiếp.
           if (++misses > 2) { setStatus("Không còn bài khớp để bình luận."); break; }
-          sending = false; await loadMore(1); sending = true;
+          await loadMore(1);
+          if (batch.stop) break;
           continue;
         }
         misses = 0;
@@ -564,11 +554,8 @@
     sb.textContent = loading ? "■ Dừng cuộn" : "⬇ Cuộn tìm bài";
     sb.disabled = !!batch && !loading;
     sb.classList.toggle("fca-stop", !!loading && !batch);
-    bigBtn.classList.toggle("fca-stop", !!batch || preloading);
-    if (preloading && !batch) {
-      bigBtn.disabled = false;
-      bigBtn.textContent = "■ Dừng (đang cuộn tìm bài…)";
-    } else if (batch) {
+    bigBtn.classList.toggle("fca-stop", !!batch);
+    if (batch) {
       bigBtn.disabled = false;
       bigBtn.textContent = `■ Dừng (${batch.done}/${batch.total}` +
         (batch.nextAt ? ` · bài tiếp sau ${Math.ceil((batch.nextAt - Date.now()) / 1000)}s)` : " · đang gửi…)");

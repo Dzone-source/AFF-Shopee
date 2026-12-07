@@ -23,13 +23,14 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
 - **Popup** (biểu tượng trên thanh công cụ): bật/tắt, chọn từ khoá rồi bấm "Tìm bài" để mở trang tìm kiếm bài viết.
 - Cửa sổ nổi **💬 Comment Assistant** (góc dưới bên phải, kéo thả được, thu nhỏ thành bong bóng 💬):
   - Nút lớn **▶ Bình luận 5 bài (cách 60s)**: một lần bấm chạy một đợt, lần lượt điền & gửi vào 5 bài khớp,
-    mỗi bài cách nhau ~1 phút (+0–8s ngẫu nhiên). Hết bài trên màn hình thì tự cuộn xuống tìm thêm.
+    mỗi bài cách nhau ~1 phút (+0–8s ngẫu nhiên). Bình luận bài đầu tiên ngay, rồi cuộn xuống bài kế tiếp bên dưới;
+    chỉ khi bên dưới chưa có bài mới cuộn thêm để Facebook tải.
     Bấm lại (**■ Dừng**) để dừng giữa chừng. Đợt dừng giữa chừng (hoặc hết bài) thì lần bấm sau
     **chạy tiếp số bài còn lại** ngay; chỉ khi đợt chạy đủ mới phải nghỉ theo "Nghỉ giữa 2 đợt".
   - Chỉ đọc bài viết trong cột nội dung chính; bỏ qua cửa sổ chat/Messenger, thanh bên, thông báo.
     Chỉ điền vào ô có nhãn "bình luận/comment", không bao giờ điền vào ô nhắn tin.
   - Nút **⬇ Cuộn tìm bài**: tự cuộn trang để Facebook tải thêm bài, dừng khi đủ số bài cho một đợt
-    hoặc khi hết bài. Bấm lại để dừng. Khi chạy đợt mà chưa đủ bài, tiện ích cũng tự cuộn tải thêm.
+    hoặc khi hết bài. Bấm lại để dừng. (Không bắt buộc: đợt bình luận tự cuộn dần khi cần.)
   - Ô chọn mẫu: "🎲 Mẫu ngẫu nhiên" hoặc một mẫu cụ thể.
   - Danh sách bài khớp, mỗi bài có nút Xem / Điền & gửi riêng.
 
