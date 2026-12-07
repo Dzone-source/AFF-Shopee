@@ -24,6 +24,8 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
 - Cửa sổ nổi **💬 Comment Assistant** (góc dưới bên phải, kéo thả được, thu nhỏ thành bong bóng 💬):
   - Ô **Từ khoá khớp**: gõ nhiều từ khoá cách nhau dấu phẩy rồi Enter (lưu ngay). Bài chứa chính xác bất kỳ
     từ khoá nào đều được tính; danh sách ghi rõ bài khớp từ nào.
+  - Ô **Bắt buộc chứa chính xác** (viền cam): nếu điền, CHỈ bình luận bài chứa nguyên văn một trong các cụm này
+    (cách nhau dấu phẩy). Ví dụ ô trên "mất xe" để tìm, ô này "mất xe máy" để lọc. Để trống = dùng ô từ khoá ở trên.
   - Nút **🔎 Tìm tất cả**: mở mỗi từ khoá một tab tìm kiếm "Bài viết gần đây" (tối đa 10 tab).
     Mỗi lúc chỉ MỘT tab được chạy đợt bình luận (khoá dùng chung), nên khoảng cách & giới hạn ngày vẫn đúng.
   - Nút lớn **▶ Bình luận 5 bài (cách 60s)**: một lần bấm chạy một đợt, lần lượt điền & gửi vào 5 bài khớp,

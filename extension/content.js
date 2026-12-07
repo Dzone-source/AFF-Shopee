@@ -174,6 +174,8 @@
   function matchKeyword(text) {
     const t = norm(text);
     if (settings.excludeKeywords.some((k) => k && t.includes(norm(k)))) return null;
+    // Ô "Bắt buộc chứa chính xác" có nội dung -> chỉ bài chứa nguyên văn một trong các cụm đó.
+    if (settings.exactKeywords && settings.exactKeywords.length) return settings.exactKeywords.find((k) => hasPhrase(t, k)) || null;
     if (settings.exactMatch) return activeKeywords().find((k) => hasPhrase(t, k)) || null;
     // Chế độ gần đúng (cũ): chứa chuỗi là được; ở trang tìm kiếm coi mọi kết quả là khớp.
     return activeKeywords().find((k) => k && t.includes(norm(k))) || searchKeyword();
@@ -498,6 +500,9 @@
           <input class="fca-kw-input" placeholder="Từ khoá khớp, cách nhau dấu phẩy" title="Bài chứa chính xác một trong các từ khoá này sẽ được bình luận. Enter để lưu.">
           <button class="fca-kw-search" title="Mở mỗi từ khoá một tab tìm kiếm (bài viết gần đây)">🔎 Tìm tất cả</button>
         </div>
+        <div class="fca-kwrow">
+          <input class="fca-exact-input" placeholder="Bắt buộc chứa chính xác (để trống = dùng ô trên)" title="Bài phải chứa NGUYÊN VĂN một trong các cụm này (cách nhau dấu phẩy) mới được bình luận. Enter để lưu.">
+        </div>
         <div class="fca-kw-note"></div>
         <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
         <button class="fca-big">▶ Điền & gửi bình luận</button>
@@ -522,10 +527,19 @@
       await saveSettings({ keywords: kws });
       setStatus(kws.length ? `Đã lưu ${kws.length} từ khoá.` : "Đã xoá hết từ khoá.");
     };
-    kwIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); saveKw(); kwIn.blur(); } });
-    kwIn.addEventListener("keyup", (e) => e.stopPropagation());   // không để phím tắt của Facebook bắt phím
-    kwIn.addEventListener("keypress", (e) => e.stopPropagation());
-    kwIn.addEventListener("blur", saveKw);
+    const exIn = panel.querySelector(".fca-exact-input");
+    const saveExact = async () => {
+      const kws = parseKeywords(exIn.value);
+      if (kws.join("|") === (settings.exactKeywords || []).join("|")) return;
+      await saveSettings({ exactKeywords: kws });
+      setStatus(kws.length ? `Chỉ bình luận bài chứa chính xác: ${kws.join(", ")}` : "Đã bỏ điều kiện bắt buộc chứa.");
+    };
+    for (const [inp, save] of [[kwIn, saveKw], [exIn, saveExact]]) {
+      inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); save(); inp.blur(); } });
+      inp.addEventListener("keyup", (e) => e.stopPropagation());   // không để phím tắt của Facebook bắt phím
+      inp.addEventListener("keypress", (e) => e.stopPropagation());
+      inp.addEventListener("blur", save);
+    }
     panel.querySelector(".fca-kw-search").onclick = async () => {
       await saveKw();
       const kws = settings.keywords.length ? settings.keywords : parseKeywords(kwIn.value);
@@ -554,6 +568,8 @@
   function fillKeywords() {
     const kwIn = panel && panel.querySelector(".fca-kw-input");
     if (kwIn && document.activeElement !== kwIn) kwIn.value = settings.keywords.join(", ");
+    const exIn = panel && panel.querySelector(".fca-exact-input");
+    if (exIn && document.activeElement !== exIn) exIn.value = (settings.exactKeywords || []).join(", ");
   }
 
   function fillTemplates() {
@@ -625,9 +641,12 @@
     sb.disabled = !!batch && !loading;
     sb.classList.toggle("fca-stop", !!loading && !batch);
     const q = searchKeyword();
-    panel.querySelector(".fca-kw-note").textContent =
-      (q ? `Trang đang tìm "${q}" — cũng được tính là từ khoá. ` : "") + (settings.exactMatch ? "Khớp chính xác cụm từ." : "Khớp gần đúng.");
+    const ex = settings.exactKeywords || [];
+    panel.querySelector(".fca-kw-note").textContent = ex.length
+      ? `Chỉ bình luận bài chứa chính xác: ${ex.join(", ")}`
+      : (q ? `Trang đang tìm "${q}" — cũng được tính là từ khoá. ` : "") + (settings.exactMatch ? "Khớp chính xác cụm từ." : "Khớp gần đúng.");
     panel.querySelector(".fca-kw-input").disabled = !!batch;
+    panel.querySelector(".fca-exact-input").disabled = !!batch;
     bigBtn.classList.toggle("fca-stop", !!batch);
     if (batch) {
       bigBtn.disabled = false;

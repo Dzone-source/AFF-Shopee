@@ -3,6 +3,7 @@
   const lines = (v) => v.split("\n").map((x) => x.trim()).filter(Boolean);
   const s = await getSettings();
   $("keywords").value = s.keywords.join("\n");
+  $("exactKeywords").value = (s.exactKeywords || []).join("\n");
   $("excludeKeywords").value = s.excludeKeywords.join("\n");
   $("templates").value = s.templates.join("\n");
   $("minIntervalMinutes").value = s.minIntervalMinutes;
@@ -16,6 +17,7 @@
   $("save").onclick = async () => {
     await saveSettings({
       keywords: lines($("keywords").value),
+      exactKeywords: lines($("exactKeywords").value),
       excludeKeywords: lines($("excludeKeywords").value),
       templates: lines($("templates").value),
       minIntervalMinutes: Math.max(1, +$("minIntervalMinutes").value || 1),
