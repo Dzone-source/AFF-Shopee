@@ -1,7 +1,10 @@
 // Chạy trong trang Facebook: tìm bài khớp từ khoá, hiện bảng nổi ở góc phải,
 // bấm "Điền & gửi" để điền bình luận từ mẫu và tự nhấn Enter.
 (() => {
-  let settings = null;
+  if (window.__fcaLoaded) { window.__fcaShow && window.__fcaShow(); return; }
+  window.__fcaLoaded = true;
+  console.log("[FB Comment Assistant] đã chạy trên", location.href);
+  let settings = { ...DEFAULT_SETTINGS };
   const matches = new Map(); // id -> { el, kw, snippet, done }
   let sending = false;
 
@@ -46,10 +49,24 @@
     return "t:" + (el.innerText || "").replace(/\s+/g, " ").slice(0, 160);
   }
 
+  // Ở trang tìm kiếm (/search/...?q=...), dùng luôn từ khoá đang tìm.
+  function searchKeyword() {
+    if (!location.pathname.startsWith("/search")) return null;
+    const q = new URLSearchParams(location.search).get("q");
+    return q ? q.trim() : null;
+  }
+  function activeKeywords() {
+    const q = searchKeyword();
+    return q ? [q, ...settings.keywords] : settings.keywords;
+  }
+
   function matchKeyword(text) {
     const t = text.toLowerCase();
     if (settings.excludeKeywords.some((k) => k && t.includes(k.toLowerCase()))) return null;
-    return settings.keywords.find((k) => k && t.includes(k.toLowerCase())) || null;
+    const found = activeKeywords().find((k) => k && t.includes(k.toLowerCase()));
+    if (found) return found;
+    // Kết quả tìm kiếm của Facebook có thể không chứa nguyên cụm từ: coi mọi bài ở trang tìm kiếm là khớp.
+    return searchKeyword();
   }
 
   // ---------- Thao tác bình luận ----------
@@ -254,7 +271,8 @@
 
   async function render() {
     if (!panel) return;
-    panel.style.display = settings.enabled ? "" : "none";
+    if (!document.contains(panel)) document.body.appendChild(panel); // Facebook có thể xoá node lạ
+    panel.classList.toggle("fca-off", !settings.enabled);
     const state = await getState();
     const left = cooldownLeft(settings, state);
     const ready = left === 0 && !sending;
@@ -271,7 +289,7 @@
 
     const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).slice(-30).reverse();
     if (!items.length) {
-      listEl.innerHTML = `<div class="fca-empty">Chưa thấy bài nào chứa từ khoá (${settings.keywords.join(", ") || "chưa đặt từ khoá"}). Hãy cuộn trang hoặc dùng nút "Tìm bài" trong popup.</div>`;
+      listEl.innerHTML = `<div class="fca-empty">Chưa thấy bài nào chứa từ khoá (${activeKeywords().join(", ") || "chưa đặt từ khoá"}). Hãy cuộn trang hoặc dùng nút "Tìm bài" trong popup.</div>`;
       return;
     }
     listEl.innerHTML = "";
@@ -310,15 +328,22 @@
   }
 
   async function init() {
-    settings = await getSettings();
-    buildPanel();
+    if (!document.body) { setTimeout(init, 300); return; }
+    buildPanel(); // hiện cửa sổ ngay, không chờ đọc cài đặt
+    window.__fcaShow = () => { setMin(false); panel.classList.remove("fca-off"); };
+    try { settings = await getSettings(); fillTemplates(); }
+    catch (e) { setStatus("Không đọc được cài đặt — hãy tải lại trang (F5)."); console.warn(e); }
+    chrome.runtime.onMessage.addListener((msg, _s, reply) => {
+      if (msg && msg.type === "fca-ping") reply({ ok: true });
+      if (msg && msg.type === "fca-show") { window.__fcaShow(); reply({ ok: true }); }
+    });
     chrome.storage.onChanged.addListener(async (_, area) => { if (area !== "sync") return; settings = await getSettings(); fillTemplates(); matches.clear(); scan(); });
     let t = null;
     new MutationObserver((muts) => {
       if (muts.every((m) => panel.contains(m.target))) return;
       clearTimeout(t); t = setTimeout(scan, 700);
     }).observe(document.body, { childList: true, subtree: true });
-    setInterval(render, 1000);
+    setInterval(() => render().catch(() => {}), 1000);
     scan();
   }
 

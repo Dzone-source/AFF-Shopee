@@ -26,3 +26,6 @@
 #fca-panel.fca-min { width: auto; border-radius: 28px; background: #1877f2; border-color: #1877f2; }
 #fca-panel.fca-min .fca-head, #fca-panel.fca-min .fca-body { display: none; }
 #fca-panel.fca-min .fca-bubble { display: block; padding: 12px 16px; color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; user-select: none; }
+
+#fca-panel.fca-off .fca-big, #fca-panel.fca-off .fca-tpl, #fca-panel.fca-off .fca-list, #fca-panel.fca-off .fca-sub { display: none; }
+#fca-panel.fca-off .fca-info::after { content: " · ĐANG TẮT (bật lại trong popup)"; color: #c00; font-weight: 600; }

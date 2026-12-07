@@ -4,8 +4,11 @@ Tiện ích Chrome tìm bài viết Facebook theo từ khoá. Bấm **Điền & 
 điền bình luận từ mẫu và tự nhấn Enter. Mỗi bình luận cần một lần bấm, có giới hạn tần suất và số lượng mỗi ngày.
 
 ## Cài đặt
-1. Mở `chrome://extensions`, bật **Developer mode**.
-2. Bấm **Load unpacked**, chọn thư mục `extension/`.
+1. Tải code: `git pull`, hoặc tải ZIP nhánh này rồi giải nén:
+   https://github.com/dzone-source/aff-shopee/archive/refs/heads/claude/kind-hypatia-mrt2cw.zip
+2. Mở `chrome://extensions`, bật **Developer mode**.
+3. Bấm **Load unpacked**, chọn đúng thư mục **`extension`** (thư mục có file `manifest.json`).
+   Nếu trước đó đã cài bản cũ: bấm **Remove** bản cũ rồi Load unpacked lại.
 3. Đăng nhập Facebook như bình thường. Tiện ích dùng phiên đăng nhập sẵn có của trình duyệt.
 
 ## Sử dụng
@@ -18,7 +21,9 @@ Tiện ích Chrome tìm bài viết Facebook theo từ khoá. Bấm **Điền & 
 ![Cửa sổ nổi](screenshot-panel.png)
 - Bấm **Điền & gửi**: tiện ích cuộn tới bài, mở ô bình luận, điền mẫu ngẫu nhiên (spintax) và nhấn Enter.
   Nếu Enter không gửi được thì thử bấm nút gửi. Nếu vẫn chưa gửi được, bảng báo để bạn nhấn tay.
-- Nếu không thấy bảng nổi: tải lại tab Facebook (F5) sau khi cài/cập nhật tiện ích.
+- Không thấy cửa sổ nổi? Bấm biểu tượng tiện ích → popup cho biết tiện ích có đang chạy trên tab không;
+  bấm **🪟 Hiện cửa sổ nổi trên tab này** để nạp ngay. Chạy được trên www./web./m.facebook.com.
+- Ở trang tìm kiếm (`/search/posts/?q=...`), từ khoá đang tìm được dùng tự động.
 - **Cài đặt**: từ khoá, từ khoá loại trừ, mẫu bình luận (spintax `{a|b}`), khoảng cách tối thiểu giữa 2 lần (phút), số lần tối đa mỗi ngày, bỏ qua bài đã bình luận.
 
 ## Cấu trúc

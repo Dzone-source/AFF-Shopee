@@ -1,5 +1,5 @@
 // Dùng chung cho content script, popup và trang cài đặt.
-const DEFAULT_SETTINGS = {
+var DEFAULT_SETTINGS = {
   enabled: true,
   keywords: ["review", "tìm mua", "xin link"],
   excludeKeywords: [],
@@ -12,7 +12,7 @@ const DEFAULT_SETTINGS = {
   skipCommented: true      // bỏ qua bài đã bình luận
 };
 
-const STATE_DEFAULT = { lastCommentAt: 0, day: "", countToday: 0, commentedIds: [] };
+var STATE_DEFAULT = { lastCommentAt: 0, day: "", countToday: 0, commentedIds: [] };
 
 function getSettings() {
   return new Promise((r) => chrome.storage.sync.get(DEFAULT_SETTINGS, r));

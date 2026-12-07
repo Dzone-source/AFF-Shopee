@@ -12,5 +12,26 @@
   const left = cooldownLeft(s, st);
   $("stats").textContent = `Hôm nay: ${st.countToday}/${s.maxPerDay} bình luận. ` +
     (left === -1 ? "Đã đạt giới hạn." : left > 0 ? `Lần tiếp theo sau ${Math.ceil(left / 60000)} phút.` : "Sẵn sàng.");
+  // Kiểm tra plugin có đang chạy trên tab hiện tại không
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const isFb = tab && /^https:\/\/([a-z0-9-]+\.)*facebook\.com\//.test(tab.url || "");
+  const ping = () => new Promise((r) => chrome.tabs.sendMessage(tab.id, { type: "fca-ping" }, (res) => { void chrome.runtime.lastError; r(!!(res && res.ok)); }));
+  async function diag() {
+    if (!isFb) { $("diag").textContent = "⚠️ Tab hiện tại không phải Facebook. Hãy mở facebook.com rồi bấm lại biểu tượng plugin."; $("show").disabled = true; return; }
+    $("diag").textContent = (await ping()) ? "✅ Plugin đang chạy trên tab này." : "⚠️ Plugin chưa chạy trên tab này. Bấm nút bên dưới hoặc nhấn F5.";
+  }
+  $("show").onclick = async () => {
+    await saveSettings({ enabled: true }); $("enabled").checked = true;
+    if (!(await ping())) {
+      try {
+        await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ["content.css"] });
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["shared.js", "content.js"] });
+      } catch (e) { $("diag").textContent = "❌ Không chạy được: " + e.message; return; }
+    } else {
+      chrome.tabs.sendMessage(tab.id, { type: "fca-show" }, () => void chrome.runtime.lastError);
+    }
+    setTimeout(diag, 500);
+  };
+  diag();
   $("opts").onclick = (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); };
 })();
