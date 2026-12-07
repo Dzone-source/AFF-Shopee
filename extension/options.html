@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>Cài đặt - FB Comment Assistant</title>
+<style>
+  body { font: 14px system-ui, sans-serif; max-width: 680px; margin: 24px auto; color: #222; padding: 0 16px; }
+  label { display: block; font-weight: 600; margin-top: 16px; }
+  textarea, input[type=number] { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; margin-top: 4px; }
+  textarea { min-height: 110px; }
+  .hint { color: #666; font-size: 12px; font-weight: normal; }
+  button { margin-top: 20px; padding: 8px 16px; border: none; border-radius: 6px; background: #1877f2; color: #fff; cursor: pointer; }
+  #saved { margin-left: 10px; color: green; }
+  .inline { display: flex; gap: 16px; } .inline > div { flex: 1; }
+</style></head>
+<body>
+  <h2>FB Comment Assistant — Cài đặt</h2>
+
+  <label>Từ khoá cần tìm <span class="hint">(mỗi dòng một từ khoá; bài viết chứa một trong các từ sẽ được đánh dấu)</span></label>
+  <textarea id="keywords"></textarea>
+
+  <label>Từ khoá loại trừ <span class="hint">(bài chứa các từ này sẽ bị bỏ qua)</span></label>
+  <textarea id="excludeKeywords" style="min-height:60px"></textarea>
+
+  <label>Mẫu bình luận <span class="hint">(mỗi dòng một mẫu, chọn ngẫu nhiên. Hỗ trợ spintax: {Chào|Hi|Hello} bạn)</span></label>
+  <textarea id="templates" style="min-height:160px"></textarea>
+
+  <div class="inline">
+    <div><label>Khoảng cách tối thiểu (phút)</label><input type="number" id="minIntervalMinutes" min="1"></div>
+    <div><label>Tối đa mỗi ngày</label><input type="number" id="maxPerDay" min="1"></div>
+  </div>
+
+  <label><input type="checkbox" id="skipCommented"> Bỏ qua bài đã bình luận</label>
+
+  <button id="save">Lưu</button><span id="saved"></span>
+  <button id="reset" style="background:#e4e6eb;color:#333">Đặt lại bộ đếm hôm nay</button>
+
+  <script src="shared.js"></script>
+  <script src="options.js"></script>
+</body></html>
