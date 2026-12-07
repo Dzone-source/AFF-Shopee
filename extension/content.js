@@ -169,14 +169,39 @@
   function postKeys(el, id) {
     const keys = new Set([id]);
     const msg = postMessage(el);
-    if (msg) keys.add(textKey(msg));
+    if (msg) keys.add(authorKey(el, msg));
     return [...keys];
   }
-  // Khoá theo PHẦN ĐẦU nội dung: bình luận mới hiện ở cuối bài nên phần đầu không đổi.
-  function textKey(msg) { return "t:" + msg.replace(/\s+/g, " ").trim().slice(0, 60); }
+  const clip = (msg) => msg.replace(/\s+/g, " ").trim().slice(0, 60);
+  // Khoá theo NGƯỜI ĐĂNG + PHẦN ĐẦU nội dung: bình luận mới hiện ở cuối bài nên phần đầu không đổi.
+  // Có tên người đăng nên 2 người đăng cùng một nội dung (chia sẻ lại thông báo) vẫn là 2 bài khác nhau.
+  function authorKey(el, msg) { return "a:" + postAuthor(el) + "|" + clip(msg); }
+  // Khoá cũ (bản ≤ 1.15, "t:" + nội dung) vẫn được đọc để không bình luận lại bài cũ, nhưng không ghi mới.
+  // Cùng một bài nhưng nội dung đọc được dài/ngắn khác nhau (đã mở "Xem thêm" hay chưa):
+  // khớp theo phần đầu, chỉ khi phần chung đủ dài (≥ 30 ký tự) để không nhầm 2 bài mở đầu giống nhau.
+  function sameText(a, b) {
+    if (a === b) return true;
+    const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+    const body = s.slice(2); // bỏ "t:"
+    return body.length >= 30 && l.startsWith(s);
+  }
+  const splitKey = (k) => { const i = k.indexOf("|"); return [k.slice(2, i), k.slice(i + 1)]; };
   function alreadyCommented(state, keys) {
-    return keys.some((k) => k && k !== "t:" && state.commentedIds.some((c) =>
-      c === k || (k.startsWith("t:") && c.startsWith("t:") && c.length > 14 && k.length > 14 && (c.startsWith(k) || k.startsWith(c)))));
+    return keys.some((k) => {
+      if (!k || k === "t:") return false;
+      if (k.startsWith("a:")) {
+        const legacy = "t:" + k.slice(k.indexOf("|") + 1);
+        const [au, tx] = splitKey(k);
+        return state.commentedIds.some((c) => {
+          if (c.startsWith("t:")) return sameText(c, legacy);
+          if (!c.startsWith("a:")) return false;
+          const [cau, ctx] = splitKey(c);
+          // Tên người đăng có lúc chưa tải kịp (trống): khi đó chỉ so nội dung.
+          return (cau === au || !cau || !au) && sameText("t:" + ctx, "t:" + tx);
+        });
+      }
+      return state.commentedIds.includes(k);
+    });
   }
 
   const idOf = new WeakMap();
@@ -187,14 +212,16 @@
     return id;
   }
   function computeId(el) {
-    const a = el.querySelector('a[href*="/posts/"], a[href*="story_fbid"], a[href*="/permalink/"], a[href*="/videos/"], a[href*="/reel/"]');
-    if (a) {
+    for (const a of el.querySelectorAll('a[href*="/posts/"], a[href*="story_fbid"], a[href*="/permalink/"], a[href*="/videos/"], a[href*="/reel/"], a[href*="/photo"][href*="fbid="]')) {
+      const art = a.closest('[role="article"]');
+      if (art && art !== el && el.contains(art) && isComment(art)) continue; // link trong bình luận
       try {
         const u = new URL(a.href);
-        return u.pathname + (u.searchParams.get("story_fbid") || "");
+        if (u.searchParams.get("comment_id")) continue;
+        return u.pathname + (u.searchParams.get("story_fbid") || u.searchParams.get("fbid") || "");
       } catch (_) {}
     }
-    return textKey(postMessage(el));
+    return authorKey(el, postMessage(el));
   }
 
   // Ở trang tìm kiếm (/search/...?q=...), dùng luôn từ khoá đang tìm.
@@ -245,7 +272,15 @@
   const engText = (e) => e && e.known ? `👍 ${fmtCount(e.r || 0)} · 💬 ${fmtCount(e.c || 0)} · ↗ ${fmtCount(e.s || 0)}` : "";
 
   // Chuẩn hoá: Unicode NFC (chữ có dấu gõ kiểu nào cũng như nhau), chữ thường, gộp khoảng trắng.
-  const norm = (t) => (t || "").normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+  // NFKC: chữ "kiểu" (𝐌𝐚̂́𝐭 𝐱𝐞, 𝘮𝘢̂́𝘵 𝘹𝘦) cũng đọc thành "mất xe"; bỏ ký tự vô hình Facebook chèn vào.
+  const norm = (t) => (t || "").normalize("NFKC").replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+  // Bỏ dấu để nhận ra bài "gần giống" từ khoá (chỉ dùng cho danh sách bài bị bỏ qua).
+  const loose = (t) => norm(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+  function nearKeyword(text) {
+    const t = loose(text);
+    const kws = (settings.exactKeywords && settings.exactKeywords.length) ? settings.exactKeywords : activeKeywords();
+    return kws.find((k) => { const w = loose(k).split(/\s+/).filter(Boolean); return w.length && w.every((x) => t.includes(x)); }) || null;
+  }
   const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
   // Cụm từ phải xuất hiện NGUYÊN VẸN và đứng thành từ riêng:
@@ -454,7 +489,7 @@
 
     // Lưu ngay là "đã bình luận" để không bao giờ bình luận lại bài này.
     const state = await getState();
-    const keys = [...new Set([...(m.keys || [id]), ...(dialog ? [textKey(postMessage(dialog))] : [])])].filter((k) => k !== "t:");
+    const keys = [...new Set([...(m.keys || [id]), ...(dialog && postMessage(dialog) ? [authorKey(dialog, postMessage(dialog))] : [])])].filter((k) => k && k !== "t:" && !k.endsWith("|"));
     state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys];
     if (sent) { state.lastCommentAt = Date.now(); state.countToday += 1; }
     await saveState(state);
@@ -878,14 +913,16 @@
     }
 
     const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).sort(orderFn()).slice(0, 30);
+    const skips = skipped.filter((x) => document.contains(x.el));
     if (!items.length) {
-      const why = whyEmpty(), sig = why.join("|");
+      const why = whyEmpty(), sig = why.join("|") + "#" + skips.length + skippedOpen;
       if (listEl.dataset.sig === sig) return; // không vẽ lại mỗi giây (để bấm nút được)
       listEl.dataset.sig = sig;
       listEl.innerHTML = `<div class="fca-empty"><b>Chưa có bài phù hợp.</b><div class="fca-why"></div><button class="fca-diag">📋 Chép thông tin chẩn đoán</button></div>`;
       listEl.querySelector(".fca-why").innerHTML = why.map(() => `<div></div>`).join("");
       [...listEl.querySelectorAll(".fca-why > div")].forEach((d, i) => (d.textContent = why[i]));
       listEl.querySelector(".fca-diag").onclick = copyDiagnostics;
+      renderSkipped(skips);
       return;
     }
     listEl.innerHTML = ""; listEl.dataset.sig = "";
@@ -901,6 +938,27 @@
       row.querySelector(".fca-go").onclick = () => { markCurrent(m.el); scrollToPost(m.el); };
       listEl.appendChild(row);
     }
+    renderSkipped(skips);
+  }
+
+  // Bài có từ khoá (hoặc gần giống) nhưng bị bỏ qua — kèm lý do, bấm để xem.
+  function renderSkipped(skips) {
+    if (!skips.length) return;
+    const box = document.createElement("details");
+    box.className = "fca-skipped"; box.open = skippedOpen;
+    box.ontoggle = () => { skippedOpen = box.open; };
+    box.innerHTML = `<summary></summary>`;
+    box.querySelector("summary").textContent = `Bài bị bỏ qua (${skips.length}) — xem lý do`;
+    for (const x of skips) {
+      const row = document.createElement("div");
+      row.className = "fca-item fca-skip";
+      row.innerHTML = `<div class="fca-snip"></div><div class="fca-reason"></div><div class="fca-actions"><button class="fca-go">Xem</button></div>`;
+      row.querySelector(".fca-snip").textContent = x.snippet;
+      row.querySelector(".fca-reason").textContent = "↳ " + x.reason;
+      row.querySelector(".fca-go").onclick = () => { markCurrent(x.el); scrollToPost(x.el); };
+      box.appendChild(row);
+    }
+    listEl.appendChild(box);
   }
 
   // ---------- Quét ----------
@@ -927,6 +985,7 @@
     return true;
   }
 
+  let skipped = [], skippedOpen = false;
   const scanStats = { frames: 0, outside: 0, posts: 0, noText: 0, noKw: 0, commented: 0, lowEng: 0, samples: [] };
 
   // Giải thích vì sao chưa có bài nào trong danh sách (bài bị loại ở bước nào).
@@ -973,6 +1032,8 @@
     const state = await getState();
     const posts = findPosts();
     Object.assign(scanStats, { posts: posts.length, noText: 0, noKw: 0, commented: 0, lowEng: 0, expanding: 0, samples: [] });
+    skipped = [];
+    const skip = (el, message, reason) => { if (skipped.length < 40) skipped.push({ el, reason, snippet: (postAuthor(el) ? postAuthor(el) + ": " : "") + message.slice(0, 90) }); };
     for (const el of posts) {
       const message = postMessage(el);
       if (scanStats.samples.length < 5) scanStats.samples.push({ len: message.length, tag: el.getAttribute("role") || (el.hasAttribute("aria-posinset") ? "posinset" : "div"), eng: engagement(el).known });
@@ -982,17 +1043,27 @@
       if (!kw) {
         // Bài bị rút gọn "… Xem thêm": mở ra rồi đọc lại ở lần quét sau (từ khoá có thể ở phần bị ẩn).
         if (expandSeeMore(el)) scanStats.expanding++;
+        else {
+          const ex = settings.excludeKeywords.find((k) => k && norm(message).includes(norm(k)));
+          const near = nearKeyword(message);
+          if (ex && near) skip(el, message, `chứa từ loại trừ "${ex}"`);
+          else if (near) skip(el, message, `có các chữ của "${near}" nhưng không đúng nguyên cụm (sai dấu / đảo chữ / dính liền)`);
+        }
         scanStats.noKw++; continue;
       }
       if (matchedEls.has(el)) continue; // khung này đã có trong danh sách (dù nội dung đổi)
       // Bỏ khung lồng trong / bao ngoài một bài đã có (cùng một bài).
       if ([...matches.values()].some((m) => document.contains(m.el) && (m.el.contains(el) || el.contains(m.el)))) continue;
       const id = postId(el);
-      if (matches.has(id)) { const mm = matches.get(id); mm.el = el; mm.eng = engagement(el); matchedEls.add(el); continue; }
+      if (matches.has(id)) {
+        const mm = matches.get(id);
+        if (!document.contains(mm.el) || mm.done) { mm.el = el; mm.eng = engagement(el); matchedEls.add(el); continue; } // cùng bài, Facebook vẽ lại
+        skip(el, message, "trùng hệt (cùng người đăng, cùng nội dung) với một bài đã có trong danh sách"); continue;
+      }
       const keys = postKeys(el, id);
-      if (settings.skipCommented && alreadyCommented(state, keys)) { markSkipped(el); scanStats.commented++; continue; }
+      if (settings.skipCommented && alreadyCommented(state, keys)) { markSkipped(el); scanStats.commented++; skip(el, message, "đã bình luận bài này rồi"); continue; }
       const eng = engagement(el);
-      if (!passesEngagement(eng)) { scanStats.lowEng++; continue; } // chưa đủ tương tác (hoặc số chưa tải): xét lại ở lần quét sau
+      if (!passesEngagement(eng)) { scanStats.lowEng++; skip(el, message, `chưa đủ tương tác (${engText(eng) || "chưa đọc được số"})`); continue; } // chưa đủ tương tác (hoặc số chưa tải): xét lại ở lần quét sau
       el.classList.add("fca-match");
       const snippet = (author ? author + ": " : "") + message.slice(0, 110);
       matches.set(id, { el, kw, snippet, keys, eng, done: false });

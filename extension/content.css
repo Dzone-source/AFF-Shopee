@@ -50,3 +50,7 @@
 #fca-panel .fca-pacerow { display: flex; gap: 6px; align-items: center; margin: 0 10px 6px; font-size: 12px; color: #333; }
 #fca-panel .fca-pacerow input { width: 42px; padding: 3px 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 6px; }
 #fca-panel .fca-state { font-size: 11px; color: #1877f2; white-space: nowrap; }
+#fca-panel .fca-skipped { margin: 6px 0 2px; border-top: 1px dashed #ccc; }
+#fca-panel .fca-skipped summary { cursor: pointer; font-size: 12px; color: #65676b; padding: 6px 10px; }
+#fca-panel .fca-skip .fca-snip { color: #65676b; }
+#fca-panel .fca-reason { font-size: 11px; color: #b35c00; margin: 2px 0 4px; }
