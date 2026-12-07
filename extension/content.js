@@ -10,13 +10,14 @@
   const matches = new Map(); // id -> { el, kw, snippet, done }
   let matchedEls = new WeakSet();
   let sending = false;
-  let observer = null, ticker = null;
+  let observer = null, ticker = null, autoTicker = null;
 
   // Sau khi plugin được tải lại, script cũ còn sót trong trang mất kết nối: tự dọn dẹp và dừng.
   function alive() { try { return !!chrome.runtime.id; } catch (_) { return false; } }
   function teardown() {
     if (observer) observer.disconnect();
     if (ticker) clearInterval(ticker);
+    if (autoTicker) clearInterval(autoTicker);
     if (panel && panel.isConnected) panel.remove();
     panel = null;
     if (batch) batch.stop = true;
@@ -45,16 +46,24 @@
   ].join(",");
 
   function inPostArea(el) {
-    if (el.closest(NOT_POST_AREA)) return false;
     // Chỉ lấy bài trong cột nội dung chính (bảng tin, kết quả tìm kiếm, nhóm, trang cá nhân).
-    return !!el.closest('[role="main"]');
+    const main = el.closest('[role="main"]');
+    if (!main) {
+      // Trang không có cột chính được đánh dấu: chấp nhận, trừ khi nằm trong chat / thanh bên.
+      return !document.querySelector('[role="main"]') && !el.closest(NOT_POST_AREA);
+    }
+    // Chỉ loại khi vùng chat / thanh bên nằm BÊN TRONG cột chính (khung bao ngoài cả trang không tính).
+    const bad = el.closest(NOT_POST_AREA);
+    return !bad || !main.contains(bad) || bad === main;
   }
 
   function findPosts() {
     const all = [...document.querySelectorAll(POST_SEL)];
+    scanStats.frames = all.filter((el) => !isComment(el)).length;
+    scanStats.outside = 0;
     return all.filter((el) => {
       if (isComment(el)) return false;
-      if (!inPostArea(el)) return false;
+      if (!inPostArea(el)) { scanStats.outside++; return false; }
       const parent = el.parentElement && el.parentElement.closest(POST_SEL);
       return !parent; // chỉ lấy khung ngoài cùng
     });
@@ -449,9 +458,9 @@
   }
 
   // Cuộn xuống cho đến khi có ít nhất `want` bài chờ, hoặc trang không tải thêm được nữa.
-  async function loadMore(want) {
+  async function loadMore(want, auto = false) {
     if (loading) return pendingCount();
-    loading = { stop: false };
+    loading = { stop: false, auto, exhausted: false };
     render();
     try {
       let stale = 0;
@@ -466,16 +475,45 @@
         await sleep(400);
         const moved = window.scrollY > y0 + 10 || document.documentElement.scrollHeight > h0;
         stale = moved ? 0 : stale + 1;
-        if (stale >= 4) { setStatus("Đã cuộn hết trang, không tải thêm được bài."); break; }
+        if (stale >= 4) { loading.exhausted = true; setStatus("Đã cuộn hết trang, không tải thêm được bài."); break; }
       }
       await scan();
       const have = pendingCount();
       if (loading.stop) setStatus(`Đã dừng cuộn (${have} bài chờ).`);
       else if (have >= want) setStatus(`Đã tìm đủ ${have} bài.`);
+      lastLoad = { exhausted: loading.exhausted, stopped: loading.stop };
       return have;
     } finally {
       loading = null; render();
     }
+  }
+
+  // ---------- Tự cuộn tìm bài (không cần bấm) ----------
+  let lastLoad = { exhausted: false, stopped: false };
+  let lastUserInput = 0, autoPausedUntil = 0, autoUrl = location.href;
+  function onUserScroll(e) {
+    if (e.target && e.target.closest && e.target.closest("#fca-panel")) return;
+    lastUserInput = Date.now();
+    if (loading && loading.auto) loading.stop = true; // người dùng tự cuộn -> nhường
+  }
+  addEventListener("wheel", onUserScroll, { passive: true, capture: true });
+  addEventListener("touchmove", onUserScroll, { passive: true, capture: true });
+  addEventListener("keydown", (e) => {
+    if (["PageDown", "PageUp", "ArrowDown", "ArrowUp", " ", "Home", "End"].includes(e.key)) onUserScroll(e);
+  }, { capture: true });
+
+  async function autoScrollTick() {
+    if (!settings.enabled || !settings.autoScroll) return;
+    if (batch || loading || sending) return;
+    if (document.visibilityState !== "visible") return;       // chỉ tab đang xem
+    if (location.href !== autoUrl) { autoUrl = location.href; autoPausedUntil = 0; }
+    if (Date.now() < autoPausedUntil) return;
+    if (Date.now() - lastUserInput < 6000) return;            // bạn đang tự cuộn: chờ ngừng tay
+    const want = Math.max(1, settings.batchSize);
+    if (pendingCount() >= want) return;
+    const before = pendingCount();
+    await loadMore(want, true);
+    if (lastLoad.exhausted && pendingCount() === before) autoPausedUntil = Date.now() + 120000; // hết trang: nghỉ 2 phút
   }
 
   // Đợt: bình luận lần lượt `batchSize` bài, mỗi bài cách nhau `batchDelaySeconds` giây.
@@ -590,7 +628,10 @@
         </div>
         <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
         <button class="fca-big">▶ Điền & gửi bình luận</button>
-        <button class="fca-scroll">⬇ Cuộn tìm bài</button>
+        <div class="fca-scrollrow">
+          <button class="fca-scroll">⬇ Cuộn tìm bài</button>
+          <label class="fca-auto" title="Tự cuộn tải bài khi chưa đủ bài cho một đợt"><input type="checkbox" class="fca-auto-cb"> Tự cuộn</label>
+        </div>
         <div class="fca-status"></div>
         <div class="fca-sub">Bài khớp từ khoá:</div>
         <div class="fca-list"></div>
@@ -642,9 +683,11 @@
       });
     };
     panel.querySelector(".fca-scroll").onclick = () => {
-      if (loading) { loading.stop = true; return; }
+      if (loading) { loading.stop = true; autoPausedUntil = Date.now() + 5 * 60000; setStatus("Đã dừng cuộn. Tự cuộn tạm nghỉ 5 phút."); return; }
       loadMore(pendingCount() + Math.max(1, settings.batchSize));
     };
+    const autoCb = panel.querySelector(".fca-auto-cb");
+    autoCb.onchange = () => { autoPausedUntil = 0; saveSettings({ autoScroll: autoCb.checked }); if (!autoCb.checked && loading && loading.auto) loading.stop = true; };
     panel.querySelector(".fca-toggle").onclick = () => setMin(true);
     panel.querySelector(".fca-bubble").onclick = () => setMin(false);
     if (ls.get("fca-min") === "1") panel.classList.add("fca-min");
@@ -664,6 +707,7 @@
     if (exIn && document.activeElement !== exIn) exIn.value = (settings.exactKeywords || []).join(", ");
     if (panel) {
       panel.querySelector(".fca-sort").value = settings.sortBy === "engagement" ? "engagement" : "recent";
+      panel.querySelector(".fca-auto-cb").checked = !!settings.autoScroll;
       const r = panel.querySelector(".fca-min-r"), c = panel.querySelector(".fca-min-c");
       if (document.activeElement !== r) r.value = settings.minReactions || 0;
       if (document.activeElement !== c) c.value = settings.minComments || 0;
@@ -737,7 +781,7 @@
     panel.querySelector(".fca-bubble").textContent = pending ? `💬 ${pending}` : "💬";
 
     const sb = panel.querySelector(".fca-scroll");
-    sb.textContent = loading ? "■ Dừng cuộn" : "⬇ Cuộn tìm bài";
+    sb.textContent = loading ? (loading.auto ? "■ Dừng tự cuộn" : "■ Dừng cuộn") : "⬇ Cuộn tìm bài";
     sb.disabled = !!batch && !loading;
     sb.classList.toggle("fca-stop", !!loading && !batch);
     const q = searchKeyword();
@@ -765,10 +809,16 @@
 
     const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).sort(orderFn()).slice(0, 30);
     if (!items.length) {
-      listEl.innerHTML = `<div class="fca-empty">Chưa thấy bài nào chứa từ khoá (${activeKeywords().join(", ") || "chưa đặt từ khoá"}). Hãy cuộn trang hoặc dùng nút "Tìm bài" trong popup.</div>`;
+      const why = whyEmpty(), sig = why.join("|");
+      if (listEl.dataset.sig === sig) return; // không vẽ lại mỗi giây (để bấm nút được)
+      listEl.dataset.sig = sig;
+      listEl.innerHTML = `<div class="fca-empty"><b>Chưa có bài phù hợp.</b><div class="fca-why"></div><button class="fca-diag">📋 Chép thông tin chẩn đoán</button></div>`;
+      listEl.querySelector(".fca-why").innerHTML = why.map(() => `<div></div>`).join("");
+      [...listEl.querySelectorAll(".fca-why > div")].forEach((d, i) => (d.textContent = why[i]));
+      listEl.querySelector(".fca-diag").onclick = copyDiagnostics;
       return;
     }
-    listEl.innerHTML = "";
+    listEl.innerHTML = ""; listEl.dataset.sig = "";
     for (const [id, m] of items) {
       const row = document.createElement("div");
       row.className = "fca-item" + (m.done ? " fca-done" : "");
@@ -810,26 +860,67 @@
     return true;
   }
 
+  const scanStats = { frames: 0, outside: 0, posts: 0, noText: 0, noKw: 0, commented: 0, lowEng: 0, samples: [] };
+
+  // Giải thích vì sao chưa có bài nào trong danh sách (bài bị loại ở bước nào).
+  function whyEmpty() {
+    const st = scanStats, lines = [];
+    const kwDesc = (settings.exactKeywords && settings.exactKeywords.length)
+      ? `chứa chính xác "${settings.exactKeywords.join('", "')}" (ô viền cam)`
+      : `chứa ${settings.exactMatch ? "chính xác " : ""}"${activeKeywords().join('", "') || "(chưa có từ khoá)"}"`;
+    lines.push(`Tìm thấy ${st.posts} bài trên trang.` + (settings.autoScroll ? (Date.now() < autoPausedUntil ? " (tự cuộn đang nghỉ)" : " Đang tự cuộn tìm thêm…") : ""));
+    if (!st.posts) lines.push("→ Không nhận ra bài nào: hãy cuộn xuống cho Facebook tải bài, hoặc bấm 📋 bên dưới và gửi cho người hỗ trợ.");
+    if (st.outside) lines.push(`→ ${st.outside} khung bị bỏ vì nằm ngoài cột bài viết (chat, thanh bên).`);
+    if (st.noText) lines.push(`→ ${st.noText} bài chưa đọc được nội dung (đang tải, hoặc chỉ có ảnh/video).`);
+    if (st.noKw) lines.push(`→ ${st.noKw} bài không ${kwDesc}.`);
+    if (st.commented) lines.push(`→ ${st.commented} bài đã bình luận trước đó (bỏ qua).`);
+    if (st.lowEng) lines.push(`→ ${st.lowEng} bài chưa đủ tương tác (👍≥${settings.minReactions} / 💬≥${settings.minComments} / ↗≥${settings.minShares}). Đặt về 0 để tắt lọc.`);
+    if (st.noKw && (settings.exactMatch || (settings.exactKeywords || []).length)) lines.push("Gợi ý: thêm cách viết khác vào ô từ khoá, xoá ô viền cam, hoặc tắt \"khớp chính xác\" trong Cài đặt.");
+    return lines;
+  }
+
+  async function copyDiagnostics() {
+    const page = location.pathname.startsWith("/search") ? "search" : location.pathname.startsWith("/groups") ? "group" : location.pathname === "/" ? "feed" : "other";
+    const report = {
+      version: chrome.runtime.getManifest().version, page, sortParam: !!new URL(location.href).searchParams.get("filters"),
+      counts: { ...scanStats, samples: undefined }, samples: scanStats.samples,
+      dom: {
+        main: document.querySelectorAll('[role="main"]').length, feed: document.querySelectorAll('[role="feed"]').length,
+        posinset: document.querySelectorAll("[aria-posinset]").length, article: document.querySelectorAll('[role="article"]').length,
+        feedUnit: document.querySelectorAll('[data-pagelet^="FeedUnit"]').length, dialogs: document.querySelectorAll('[role="dialog"]').length
+      },
+      settings: { keywords: settings.keywords.length, exactKeywords: (settings.exactKeywords || []).length, exactMatch: settings.exactMatch,
+        minReactions: settings.minReactions, minComments: settings.minComments, minShares: settings.minShares, sortBy: settings.sortBy, enabled: settings.enabled }
+    };
+    const text = JSON.stringify(report);
+    try { await navigator.clipboard.writeText(text); }
+    catch (_) { const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+    setStatus("Đã chép thông tin chẩn đoán (không chứa nội dung bài). Dán gửi cho người hỗ trợ.");
+  }
+
   async function scan() {
     if (!alive()) return teardown();
     if (settings && settings.enabled && ensureRecentSort()) return;
     if (!settings || !settings.enabled) return render();
     const state = await getState();
-    for (const el of findPosts()) {
+    const posts = findPosts();
+    Object.assign(scanStats, { posts: posts.length, noText: 0, noKw: 0, commented: 0, lowEng: 0, samples: [] });
+    for (const el of posts) {
       const message = postMessage(el);
-      if (message.length < 10) continue; // khung đang tải / quảng cáo / không có nội dung: chờ lần quét sau
+      if (scanStats.samples.length < 5) scanStats.samples.push({ len: message.length, tag: el.getAttribute("role") || (el.hasAttribute("aria-posinset") ? "posinset" : "div"), eng: engagement(el).known });
+      if (message.length < 10) { scanStats.noText++; continue; } // khung đang tải / quảng cáo / không có nội dung: chờ lần quét sau
       const author = postAuthor(el);
       const kw = matchKeyword(message); // chỉ xét nội dung bài, không xét tên người đăng
-      if (!kw) continue;
+      if (!kw) { scanStats.noKw++; continue; }
       if (matchedEls.has(el)) continue; // khung này đã có trong danh sách (dù nội dung đổi)
       // Bỏ khung lồng trong / bao ngoài một bài đã có (cùng một bài).
       if ([...matches.values()].some((m) => document.contains(m.el) && (m.el.contains(el) || el.contains(m.el)))) continue;
       const id = postId(el);
       if (matches.has(id)) { const mm = matches.get(id); mm.el = el; mm.eng = engagement(el); matchedEls.add(el); continue; }
       const keys = postKeys(el, id);
-      if (settings.skipCommented && alreadyCommented(state, keys)) { markSkipped(el); continue; }
+      if (settings.skipCommented && alreadyCommented(state, keys)) { markSkipped(el); scanStats.commented++; continue; }
       const eng = engagement(el);
-      if (!passesEngagement(eng)) continue; // chưa đủ tương tác (hoặc số chưa tải): xét lại ở lần quét sau
+      if (!passesEngagement(eng)) { scanStats.lowEng++; continue; } // chưa đủ tương tác (hoặc số chưa tải): xét lại ở lần quét sau
       el.classList.add("fca-match");
       const snippet = (author ? author + ": " : "") + message.slice(0, 110);
       matches.set(id, { el, kw, snippet, keys, eng, done: false });
@@ -869,6 +960,7 @@
     });
     observer.observe(document.body, { childList: true, subtree: true });
     ticker = setInterval(() => render().catch(() => {}), 1000);
+    autoTicker = setInterval(() => autoScrollTick().catch(() => {}), 3000);
     scan();
   }
 

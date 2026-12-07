@@ -45,3 +45,8 @@
 #fca-panel .fca-engrow input { width: 44px; padding: 3px 4px; font-size: 12px; border: 1px solid #ccc; border-radius: 6px; }
 #fca-panel .fca-eng { font-size: 11px; color: #b26a00; margin: -2px 0 4px; }
 .fca-current { outline: 4px solid #1877f2 !important; outline-offset: 3px; border-radius: 8px; box-shadow: 0 0 0 8px rgba(24,119,242,.15) !important; }
+#fca-panel .fca-why { margin: 4px 0 6px; line-height: 1.5; }
+#fca-panel .fca-diag { background: #e4e6eb; color: #333; }
+#fca-panel .fca-scrollrow { display: flex; gap: 8px; align-items: center; margin: 6px 10px 0; }
+#fca-panel .fca-scrollrow .fca-scroll { flex: 1; margin: 0; }
+#fca-panel .fca-auto { display: flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; cursor: pointer; }

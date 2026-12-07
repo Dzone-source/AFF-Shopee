@@ -14,6 +14,7 @@ var DEFAULT_SETTINGS = {
   skipCommented: true,     // bỏ qua bài đã bình luận
   exactKeywords: [],       // nếu có: bài PHẢI chứa nguyên văn một trong các cụm này mới được bình luận
   exactMatch: true,        // chỉ bình luận bài chứa NGUYÊN cụm từ khoá
+  autoScroll: true,        // tự cuộn tải bài khi chưa đủ bài cho một đợt
   sortBy: "recent",        // "recent": mới nhất trước | "engagement": tương tác cao nhất trước
   minReactions: 0,         // lọc: tối thiểu lượt cảm xúc (0 = không lọc)
   minComments: 0,          // lọc: tối thiểu bình luận

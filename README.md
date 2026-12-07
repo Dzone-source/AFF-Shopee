@@ -42,6 +42,11 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
     (kể cả khi bình luận trong cửa sổ bài viết) trang vẫn ở lại bài đó. Nút **Xem** cũng kéo tới bài theo cách này.
   - Chỉ đọc bài viết trong cột nội dung chính; bỏ qua cửa sổ chat/Messenger, thanh bên, thông báo.
     Chỉ điền vào ô có nhãn "bình luận/comment", không bao giờ điền vào ô nhắn tin.
+  - **Tự cuộn** (bật sẵn, ô ☑ cạnh nút cuộn): khi chưa đủ bài cho một đợt, tiện ích tự cuộn tải bài — không cần bấm.
+    Bạn tự lăn chuột / vuốt / bấm phím thì nó nhường, chờ bạn ngừng tay ~6 giây mới cuộn tiếp. Hết trang thì nghỉ 2 phút.
+    Chỉ chạy ở tab đang xem.
+  - Khi chưa có bài phù hợp, danh sách ghi rõ **bài bị loại ở bước nào** (không chứa từ khoá, chưa đủ tương tác,
+    đã bình luận...) và có nút **📋 Chép thông tin chẩn đoán** (không chứa nội dung bài) để gửi người hỗ trợ.
   - Nút **⬇ Cuộn tìm bài**: tự cuộn trang để Facebook tải thêm bài, dừng khi đủ số bài cho một đợt
     hoặc khi hết bài. Bấm lại để dừng. (Không bắt buộc: đợt bình luận tự cuộn dần khi cần.)
   - Ô chọn mẫu: "🎲 Mẫu ngẫu nhiên" hoặc một mẫu cụ thể.
