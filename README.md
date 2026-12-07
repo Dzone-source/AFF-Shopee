@@ -1,7 +1,7 @@
 # FB Comment Assistant (Chrome extension)
 
-Tiện ích Chrome hỗ trợ tìm bài viết Facebook theo từ khoá và **điền sẵn** bình luận từ mẫu.
-Người dùng luôn tự xem lại và nhấn Enter để gửi. Tiện ích không tự gửi bình luận.
+Tiện ích Chrome tìm bài viết Facebook theo từ khoá. Bấm **Điền & gửi** trên bảng nổi để tiện ích
+điền bình luận từ mẫu và tự nhấn Enter. Mỗi bình luận cần một lần bấm, có giới hạn tần suất và số lượng mỗi ngày.
 
 ## Cài đặt
 1. Mở `chrome://extensions`, bật **Developer mode**.
@@ -10,14 +10,16 @@ Người dùng luôn tự xem lại và nhấn Enter để gửi. Tiện ích kh
 
 ## Sử dụng
 - **Popup** (biểu tượng trên thanh công cụ): bật/tắt, chọn từ khoá rồi bấm "Tìm bài" để mở trang tìm kiếm bài viết.
-- Bài viết khớp từ khoá được viền cam và có thanh **💬 Điền bình luận** / **Bỏ qua**.
-- Bấm "Điền bình luận": tiện ích mở ô bình luận và điền một mẫu ngẫu nhiên (đã xử lý spintax). Xem lại, sửa nếu cần, rồi nhấn Enter.
+- Bảng nổi **💬 Comment Assistant** ở góc dưới bên phải liệt kê các bài khớp từ khoá (bài cũng được viền cam).
+- Bấm **Điền & gửi**: tiện ích cuộn tới bài, mở ô bình luận, điền mẫu ngẫu nhiên (spintax) và nhấn Enter.
+  Nếu Enter không gửi được thì thử bấm nút gửi. Nếu vẫn chưa gửi được, bảng báo để bạn nhấn tay.
+- Nếu không thấy bảng nổi: tải lại tab Facebook (F5) sau khi cài/cập nhật tiện ích.
 - **Cài đặt**: từ khoá, từ khoá loại trừ, mẫu bình luận (spintax `{a|b}`), khoảng cách tối thiểu giữa 2 lần (phút), số lần tối đa mỗi ngày, bỏ qua bài đã bình luận.
 
 ## Cấu trúc
 - `manifest.json`: khai báo quyền (MV3).
 - `shared.js`: cài đặt mặc định, lưu trữ, spintax, tính thời gian chờ.
-- `content.js` / `content.css`: chạy trong trang Facebook để quét `div[role="article"]`, đánh dấu và điền bình luận.
+- `content.js` / `content.css`: chạy trong trang Facebook để quét `div[role="article"]`, hiện bảng nổi, điền và gửi bình luận.
 - `popup.*`, `options.*`: giao diện.
 
 ## Lưu ý

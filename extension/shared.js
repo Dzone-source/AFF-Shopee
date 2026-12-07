@@ -7,8 +7,8 @@ const DEFAULT_SETTINGS = {
     "{Chào|Hi} bạn, mình {thấy|đọc} bài này hay quá! {Tham khảo thêm|Xem thêm} nhé 😊",
     "{Cảm ơn|Thanks} bạn đã chia sẻ {thông tin|kinh nghiệm} hữu ích!"
   ],
-  minIntervalMinutes: 5,   // khoảng cách tối thiểu giữa 2 lần điền bình luận
-  maxPerDay: 15,           // tối đa số bình luận mỗi ngày
+  minIntervalMinutes: 30,  // khoảng cách tối thiểu giữa 2 lần điền bình luận
+  maxPerDay: 5,            // tối đa số bình luận mỗi ngày
   skipCommented: true      // bỏ qua bài đã bình luận
 };
 
