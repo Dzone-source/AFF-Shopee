@@ -110,11 +110,12 @@
   // Chữ của một khối nội dung: dùng innerText (giữ nguyên chữ in đậm / link nằm giữa câu),
   // bỏ nút "Xem thêm", nhãn rác "Facebook".
   const SEE_MORE = /^(xem thêm|see more)…?$/i;
+  const SEE_LESS = /^(ẩn bớt|see less)$/i;
   function blockText(node) {
     let t = "";
     try { t = node.innerText || ""; } catch (_) {}
     if (!t.trim()) t = visibleText(node);
-    return t.replace(/\u00a0/g, " ").replace(/(…|\.\.\.)?\s*(xem thêm|see more)\s*$/i, "")
+    return t.replace(/\u00a0/g, " ").replace(/(…|\.\.\.)?\s*(xem thêm|see more|ẩn bớt|see less)\s*$/i, "")
       .replace(/\s+/g, " ").replace(/(\bFacebook\b\s*){2,}/g, " ").trim();
   }
   function inCommentOf(node, el) {
@@ -125,8 +126,22 @@
 
   // Nội dung bài viết: ưu tiên khối "message" của Facebook, sau đó các đoạn văn bản dir="auto".
   function postMessage(el) {
-    const msg = [...el.querySelectorAll(MSG_SEL)].find((m) => !inCommentOf(m, el));
-    if (msg) { const t = blockText(msg); if (t) return t; }
+    // Bài chia sẻ lại: có lời của người chia sẻ + nội dung bài gốc lồng bên trong -> đọc CẢ HAI.
+    const msgs = [...el.querySelectorAll(MSG_SEL)].filter((m) => !inCommentOf(m, el) && !(m.parentElement && m.parentElement.closest(MSG_SEL)));
+    if (msgs.length) {
+      const seen = new Set(), out = [];
+      const add = (t) => { if (t && !seen.has(t) && ![...seen].some((x) => x.includes(t))) { seen.add(t); out.push(t); } };
+      msgs.forEach((m) => add(blockText(m)));
+      // Đoạn văn dài nằm ngoài khối "message" (vd. nội dung bài gốc được chia sẻ).
+      for (const d of el.querySelectorAll(DIR_SEL)) {
+        if (msgs.some((m) => m.contains(d)) || inCommentOf(d, el) || d.closest("form, h2, h3, h4, a[href]")) continue;
+        const outer = d.parentElement && d.parentElement.closest(DIR_SEL);
+        if (outer && el.contains(outer) && !msgs.some((m) => m.contains(outer))) continue;
+        const t = blockText(d);
+        if (t.length >= 40) add(t);
+      }
+      if (out.length) return out.join(" ").trim();
+    }
     const seen = new Set(), out = [];
     for (const d of el.querySelectorAll(DIR_SEL)) {
       if (inCommentOf(d, el) || d.closest("form, h2, h3, h4")) continue; // bỏ bình luận, tiêu đề, ô nhập
@@ -135,7 +150,7 @@
       const outer = d.parentElement && d.parentElement.closest(DIR_SEL);
       if (outer && el.contains(outer)) continue; // chỉ lấy khối ngoài cùng (giữ nguyên câu)
       const t = blockText(d);
-      if (t.length < 2 || t === "Facebook" || SEE_MORE.test(t) || seen.has(t)) continue;
+      if (t.length < 2 || t === "Facebook" || SEE_MORE.test(t) || SEE_LESS.test(t) || seen.has(t)) continue;
       seen.add(t); out.push(t);
     }
     if (out.length) return out.join(" ").trim();
@@ -149,13 +164,11 @@
   // Bấm "Xem thêm" để mở phần bài bị rút gọn (mỗi bài một lần). Không bấm link, không bấm "Xem thêm bình luận".
   const expanded = new WeakSet();
   function expandSeeMore(el) {
-    if (expanded.has(el)) return false;
-    const btn = [...el.querySelectorAll('[role="button"], span, div')].find((b) =>
-      SEE_MORE.test((b.textContent || "").trim()) && b.children.length <= 1 && !b.closest("a[href]") && !inCommentOf(b, el) && !b.closest("form"));
-    if (!btn) return false;
-    expanded.add(el);
-    (btn.closest('[role="button"]') || btn).click();
-    return true;
+    const btns = [...el.querySelectorAll('[role="button"], span, div')].filter((b) =>
+      SEE_MORE.test((b.textContent || "").trim()) && b.children.length <= 1 && !b.closest("a[href]") && !inCommentOf(b, el) && !b.closest("form"))
+      .map((b) => b.closest('[role="button"]') || b).filter((b) => !expanded.has(b));
+    for (const b of new Set(btns)) { expanded.add(b); b.click(); }
+    return btns.length > 0;
   }
 
   function postAuthor(el) {

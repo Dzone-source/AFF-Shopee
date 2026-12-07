@@ -67,6 +67,7 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
 - **Không bình luận lại**: tiện ích nhớ link + người đăng + nội dung các bài đã bình luận (lưu trong trình duyệt);
   những bài đó bị bỏ qua (viền xanh nét đứt) kể cả sau khi tải lại trang. Hai người khác nhau đăng cùng một nội dung
   (chia sẻ lại thông báo) là 2 bài khác nhau, đều được bình luận; bài chỉ mở đầu giống bài cũ cũng không bị bỏ qua nhầm.
+- **Bài chia sẻ lại**: đọc cả lời của người chia sẻ lẫn nội dung bài gốc bên trong (tự mở "Xem thêm" của cả hai).
 - Đọc được cả bài viết bằng **chữ kiểu** (𝐌𝐚̂́𝐭 𝐱𝐞, 𝘮𝘢̂́𝘵 𝘹𝘦) và bài có ký tự ẩn.
 - Mục **Bài bị bỏ qua (n) — xem lý do** dưới danh sách: những bài có từ khoá (hoặc gần giống) nhưng không được chọn,
   kèm lý do (đã bình luận, chưa đủ tương tác, chứa từ loại trừ, sai dấu / đảo chữ như "xe bị mất", "mat xe"…) và nút Xem.
