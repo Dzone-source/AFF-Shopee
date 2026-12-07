@@ -7,7 +7,7 @@
   s.keywords.forEach((k) => { const o = document.createElement("option"); o.textContent = k; $("kw").appendChild(o); });
   $("search").onclick = () => {
     const q = $("kw").value;
-    if (q) chrome.tabs.create({ url: "https://www.facebook.com/search/posts/?q=" + encodeURIComponent(q) });
+    if (q) chrome.tabs.create({ url: searchPostsUrl(q, s.sortRecent) });
   };
   const left = cooldownLeft(s, st);
   $("stats").textContent = `Hôm nay: ${st.countToday}/${s.maxPerDay} bình luận. ` +

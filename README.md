@@ -36,6 +36,11 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
 - Không thấy cửa sổ nổi? Bấm biểu tượng tiện ích → popup cho biết tiện ích có đang chạy trên tab không;
   bấm **🪟 Hiện cửa sổ nổi trên tab này** để nạp ngay. Chạy được trên www./web./m.facebook.com.
 - Ở trang tìm kiếm (`/search/posts/?q=...`), từ khoá đang tìm được dùng tự động.
+- **Bài mới nhất trước**: trang tìm kiếm tự bật bộ lọc "Bài viết gần đây", trang nhóm tự chuyển sang "Mới nhất".
+  Danh sách và đợt bình luận đi từ trên xuống (mới nhất trước). Tắt được trong Cài đặt.
+- **Không bình luận lại**: tiện ích nhớ link + nội dung các bài đã bình luận (lưu trong trình duyệt);
+  những bài đó bị bỏ qua (viền xanh nét đứt) kể cả sau khi tải lại trang.
+- Danh sách hiển thị "Tên người đăng: nội dung bài", đã lọc chữ ẩn/chữ chống bot của Facebook.
 - **Cài đặt**: từ khoá, từ khoá loại trừ, mẫu bình luận (spintax `{a|b}`), khoảng cách tối thiểu giữa 2 lần (phút), số bài mỗi đợt, khoảng cách giữa các bài (giây), nghỉ giữa 2 đợt (phút), số lần tối đa mỗi ngày, bỏ qua bài đã bình luận.
 
 ## Cấu trúc

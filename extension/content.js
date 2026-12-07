@@ -59,11 +59,77 @@
     });
   }
 
+  // ---------- Đọc nội dung bài (bỏ chữ ẩn / chữ chống bot của Facebook) ----------
+  const MSG_SEL = [
+    '[data-ad-rendering-role="story_message"]',
+    '[data-ad-preview="message"]',
+    '[data-ad-comet-preview="message"]'
+  ].join(",");
+
+  function visibleText(node) {
+    // Chỉ lấy chữ thực sự hiển thị: bỏ phần tử ẩn, chữ quá nhỏ, nhãn lặp "Facebook".
+    if (!node) return "";
+    const parts = [];
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      const t = n.nodeValue.trim();
+      if (!t) continue;
+      const pe = n.parentElement;
+      if (!pe || pe.closest("#fca-panel, .fca-bar")) continue;
+      if (pe.closest('[aria-hidden="true"], [hidden], [role="button"], [role="toolbar"], form')) continue;
+      const art = pe.closest('[role="article"]');
+      if (art && art !== node && node.contains(art) && isComment(art)) continue; // bỏ chữ trong bình luận
+      const cs = getComputedStyle(pe);
+      if (cs.display === "none" || cs.visibility === "hidden" || cs.position === "absolute" && parseFloat(cs.fontSize) < 2) continue;
+      parts.push(t);
+    }
+    return parts.join(" ").replace(/\s+/g, " ").replace(/(\bFacebook\b\s*){2,}/g, " ").trim();
+  }
+
+  // Nội dung bài viết: ưu tiên khối "message" của Facebook, sau đó các đoạn văn bản dir="auto".
+  function postMessage(el) {
+    const msg = el.querySelector(MSG_SEL);
+    if (msg) { const t = visibleText(msg); if (t) return t; }
+    const seen = new Set(), out = [];
+    for (const d of el.querySelectorAll('div[dir="auto"], span[dir="auto"]')) {
+      if (d.closest('[role="article"][aria-label], form, h2, h3, h4, [role="button"]')) continue; // bỏ bình luận, tiêu đề, nút
+      if ([...d.querySelectorAll('div[dir="auto"]')].length) continue; // chỉ lấy khối trong cùng
+      const t = visibleText(d);
+      if (t.length < 3 || t === "Facebook" || seen.has(t)) continue;
+      seen.add(t); out.push(t);
+    }
+    if (out.length) return out.join(" ").trim();
+    // Dự phòng: toàn bộ chữ hiển thị của bài, trừ tiêu đề (tên người đăng), bình luận, nút, ô nhập.
+    const author = postAuthor(el);
+    let t = visibleText(el);
+    if (author && t.startsWith(author)) t = t.slice(author.length).trim();
+    return t;
+  }
+
+  function postAuthor(el) {
+    const h = el.querySelector("h2 strong, h3 strong, h4 strong, h2 a, h3 a, h4 a, strong a, a strong");
+    const t = h ? visibleText(h) : "";
+    return t && t !== "Facebook" ? t.slice(0, 40) : "";
+  }
+
+  // Các "dấu vân tay" của bài: link bài (nếu có) + nội dung. Dùng để nhớ bài đã bình luận
+  // kể cả khi tải lại trang hoặc Facebook ẩn link.
+  function postKeys(el, id) {
+    const keys = new Set([id]);
+    const msg = postMessage(el);
+    if (msg) keys.add("t:" + msg.slice(0, 160));
+    return [...keys];
+  }
+  function alreadyCommented(state, keys) {
+    return keys.some((k) => state.commentedIds.includes(k));
+  }
+
   const idOf = new WeakMap();
   function postId(el) {
     if (idOf.has(el)) return idOf.get(el);
     const id = computeId(el);
-    idOf.set(el, id);
+    if (!id.startsWith("t:")) idOf.set(el, id); // chỉ ghi nhớ khi có link bài cố định
     return id;
   }
   function computeId(el) {
@@ -74,7 +140,7 @@
         return u.pathname + (u.searchParams.get("story_fbid") || "");
       } catch (_) {}
     }
-    return "t:" + (el.innerText || "").replace(/\s+/g, " ").slice(0, 160);
+    return "t:" + postMessage(el).slice(0, 160);
   }
 
   // Ở trang tìm kiếm (/search/...?q=...), dùng luôn từ khoá đang tìm.
@@ -189,7 +255,8 @@
     const state = await getState();
     state.lastCommentAt = Date.now();
     state.countToday += 1;
-    state.commentedIds = [...state.commentedIds.slice(-1999), id];
+    const keys = m.keys || [id];
+    state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys];
     await saveState(state);
     m.done = true;
     setStatus(`Đã gửi: "${text.slice(0, 60)}"`);
@@ -335,16 +402,15 @@
   function setStatus(t) { if (statusEl) statusEl.textContent = t; }
 
   // Chọn bài để bình luận: bài khớp chưa gửi gần giữa màn hình nhất.
+  // Thứ tự trên trang (trên xuống dưới). Khi đã sắp xếp "mới nhất", bài trên cùng là bài mới nhất.
+  function byDocOrder(a, b) {
+    if (!document.contains(a[1].el)) return 1;
+    if (!document.contains(b[1].el)) return -1;
+    return a[1].el.compareDocumentPosition(b[1].el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+  }
   function pickNext() {
-    const mid = window.innerHeight / 2;
-    let best = null, bestD = Infinity;
-    for (const [id, m] of matches) {
-      if (m.done || !document.contains(m.el)) continue;
-      const r = m.el.getBoundingClientRect();
-      const d = Math.abs(r.top + Math.min(r.height, 300) / 2 - mid);
-      if (d < bestD) { bestD = d; best = id; }
-    }
-    return best;
+    const list = [...matches.entries()].filter(([, m]) => !m.done && document.contains(m.el)).sort(byDocOrder);
+    return list.length ? list[0][0] : null;
   }
 
 
@@ -375,7 +441,7 @@
         : `▶ Bình luận ${n} bài (cách ${settings.batchDelaySeconds}s)`;
     }
 
-    const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).slice(-30).reverse();
+    const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).sort(byDocOrder).slice(0, 30);
     if (!items.length) {
       listEl.innerHTML = `<div class="fca-empty">Chưa thấy bài nào chứa từ khoá (${activeKeywords().join(", ") || "chưa đặt từ khoá"}). Hãy cuộn trang hoặc dùng nút "Tìm bài" trong popup.</div>`;
       return;
@@ -397,21 +463,47 @@
   }
 
   // ---------- Quét ----------
+  function markSkipped(el) {
+    el.classList.remove("fca-match");
+    el.classList.add("fca-commented");
+  }
+
+  // Tự chuyển sang chế độ "mới nhất" (chỉ một lần cho mỗi trang, để không bị lặp chuyển trang).
+  function ensureRecentSort() {
+    if (!settings.sortRecent) return false;
+    const u = new URL(location.href);
+    let target = null;
+    if (/^\/search\/posts\/?$/.test(u.pathname) && u.searchParams.get("q") && !u.searchParams.get("filters")) {
+      u.searchParams.set("filters", RECENT_FILTER); target = u.toString();
+    } else if (/^\/groups\/[^/]+\/?$/.test(u.pathname) && !u.searchParams.get("sorting_setting")) {
+      u.searchParams.set("sorting_setting", "CHRONOLOGICAL"); target = u.toString();
+    }
+    if (!target) return false;
+    const flag = "fca-sorted:" + location.pathname + location.search;
+    try { if (sessionStorage.getItem(flag)) return false; sessionStorage.setItem(flag, "1"); } catch (_) { return false; }
+    setStatus("Đang chuyển sang bài mới nhất…");
+    location.replace(target);
+    return true;
+  }
+
   async function scan() {
     if (!alive()) return teardown();
+    if (settings && settings.enabled && ensureRecentSort()) return;
     if (!settings || !settings.enabled) return render();
     const state = await getState();
     for (const el of findPosts()) {
-      const text = el.innerText || "";
-      if (text.length < 20) continue;
-      const kw = matchKeyword(text);
+      const message = postMessage(el);
+      if (message.length < 10) continue; // khung đang tải / quảng cáo / không có nội dung: chờ lần quét sau
+      const author = postAuthor(el);
+      const kw = matchKeyword(author + " " + message);
       if (!kw) continue;
-      el.classList.add("fca-match");
       const id = postId(el);
       if (matches.has(id)) { matches.get(id).el = el; continue; }
-      if (settings.skipCommented && state.commentedIds.includes(id)) continue;
-      const snippet = text.replace(/\s+/g, " ").slice(0, 90);
-      matches.set(id, { el, kw, snippet, done: false });
+      const keys = postKeys(el, id);
+      if (settings.skipCommented && alreadyCommented(state, keys)) { markSkipped(el); continue; }
+      el.classList.add("fca-match");
+      const snippet = (author ? author + ": " : "") + message.slice(0, 110);
+      matches.set(id, { el, kw, snippet, keys, done: false });
     }
     render();
   }

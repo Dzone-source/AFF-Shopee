@@ -11,8 +11,16 @@ var DEFAULT_SETTINGS = {
   batchDelaySeconds: 60,   // khoảng cách giữa 2 bình luận trong một đợt (giây)
   minIntervalMinutes: 30,  // nghỉ tối thiểu giữa 2 đợt (phút)
   maxPerDay: 10,           // tối đa số bình luận mỗi ngày
-  skipCommented: true      // bỏ qua bài đã bình luận
+  skipCommented: true,     // bỏ qua bài đã bình luận
+  sortRecent: true         // tự chuyển sang "Bài viết gần đây" (tìm kiếm) / "Mới nhất" (nhóm)
 };
+
+// Bộ lọc "Bài viết gần đây" của trang tìm kiếm Facebook: base64 của {"recent_posts:0":"{\"name\":\"recent_posts\",\"args\":\"\"}"}
+var RECENT_FILTER = "eyJyZWNlbnRfcG9zdHM6MCI6IntcIm5hbWVcIjpcInJlY2VudF9wb3N0c1wiLFwiYXJnc1wiOlwiXCJ9In0=";
+function searchPostsUrl(q, recent) {
+  return "https://www.facebook.com/search/posts/?q=" + encodeURIComponent(q) +
+    (recent ? "&filters=" + encodeURIComponent(RECENT_FILTER) : "");
+}
 
 var STATE_DEFAULT = { lastCommentAt: 0, day: "", countToday: 0, commentedIds: [] };
 

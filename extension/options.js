@@ -10,6 +10,7 @@
   $("batchSize").value = s.batchSize;
   $("batchDelaySeconds").value = s.batchDelaySeconds;
   $("skipCommented").checked = s.skipCommented;
+  $("sortRecent").checked = s.sortRecent;
 
   $("save").onclick = async () => {
     await saveSettings({
@@ -20,7 +21,8 @@
       maxPerDay: Math.max(1, +$("maxPerDay").value || 1),
       batchSize: Math.min(20, Math.max(1, +$("batchSize").value || 1)),
       batchDelaySeconds: Math.max(30, +$("batchDelaySeconds").value || 60),
-      skipCommented: $("skipCommented").checked
+      skipCommented: $("skipCommented").checked,
+      sortRecent: $("sortRecent").checked
     });
     $("saved").textContent = "Đã lưu ✓";
     setTimeout(() => ($("saved").textContent = ""), 2000);

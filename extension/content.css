@@ -30,3 +30,5 @@
 #fca-panel.fca-off .fca-big, #fca-panel.fca-off .fca-tpl, #fca-panel.fca-off .fca-list, #fca-panel.fca-off .fca-sub { display: none; }
 #fca-panel.fca-off .fca-info::after { content: " · ĐANG TẮT (bật lại trong popup)"; color: #c00; font-weight: 600; }
 #fca-panel button.fca-big.fca-stop { background: #e0245e; }
+
+.fca-commented { outline: 2px dashed #9bb8e0 !important; outline-offset: 2px; border-radius: 8px; }
