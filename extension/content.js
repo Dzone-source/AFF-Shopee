@@ -509,6 +509,11 @@
     if (location.href !== autoUrl) { autoUrl = location.href; autoPausedUntil = 0; }
     if (Date.now() < autoPausedUntil) return;
     if (Date.now() - lastUserInput < 6000) return;            // bạn đang tự cuộn: chờ ngừng tay
+    // Chỉ tự cuộn khi sẵn sàng bình luận: không trong thời gian nghỉ / đã đủ số trong ngày,
+    // và không ngay sau một bình luận (để trang ở lại bài vừa bình luận).
+    const st = await getState();
+    if (cooldownLeft(settings, st) !== 0) return;
+    if (Date.now() - (st.lastCommentAt || 0) < 15000) return;
     const want = Math.max(1, settings.batchSize);
     if (pendingCount() >= want) return;
     const before = pendingCount();
@@ -868,7 +873,7 @@
     const kwDesc = (settings.exactKeywords && settings.exactKeywords.length)
       ? `chứa chính xác "${settings.exactKeywords.join('", "')}" (ô viền cam)`
       : `chứa ${settings.exactMatch ? "chính xác " : ""}"${activeKeywords().join('", "') || "(chưa có từ khoá)"}"`;
-    lines.push(`Tìm thấy ${st.posts} bài trên trang.` + (settings.autoScroll ? (Date.now() < autoPausedUntil ? " (tự cuộn đang nghỉ)" : " Đang tự cuộn tìm thêm…") : ""));
+    lines.push(`Tìm thấy ${st.posts} bài trên trang.` + (settings.autoScroll ? (Date.now() < autoPausedUntil ? " (tự cuộn đang nghỉ)" : loading && loading.auto ? " Đang tự cuộn tìm thêm…" : "") : ""));
     if (!st.posts) lines.push("→ Không nhận ra bài nào: hãy cuộn xuống cho Facebook tải bài, hoặc bấm 📋 bên dưới và gửi cho người hỗ trợ.");
     if (st.outside) lines.push(`→ ${st.outside} khung bị bỏ vì nằm ngoài cột bài viết (chat, thanh bên).`);
     if (st.noText) lines.push(`→ ${st.noText} bài chưa đọc được nội dung (đang tải, hoặc chỉ có ảnh/video).`);
