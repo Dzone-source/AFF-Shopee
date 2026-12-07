@@ -3,10 +3,23 @@
 (() => {
   if (window.__fcaLoaded) { window.__fcaShow && window.__fcaShow(); return; }
   window.__fcaLoaded = true;
+  // Xoá cửa sổ còn sót của bản cũ (sau khi bấm Tải lại plugin).
+  document.querySelectorAll("#fca-panel").forEach((el) => el.remove());
   console.log("[FB Comment Assistant] đã chạy trên", location.href);
   let settings = { ...DEFAULT_SETTINGS };
   const matches = new Map(); // id -> { el, kw, snippet, done }
   let sending = false;
+  let observer = null, ticker = null;
+
+  // Sau khi plugin được tải lại, script cũ còn sót trong trang mất kết nối: tự dọn dẹp và dừng.
+  function alive() { try { return !!chrome.runtime.id; } catch (_) { return false; } }
+  function teardown() {
+    if (observer) observer.disconnect();
+    if (ticker) clearInterval(ticker);
+    if (panel && panel.isConnected) panel.remove();
+    panel = null;
+    if (batch) batch.stop = true;
+  }
 
   // ---------- Tìm khung bài viết (Facebook đổi DOM thường xuyên nên dùng nhiều selector) ----------
   const POST_SEL = [
@@ -252,7 +265,7 @@
     panel.id = "fca-panel";
     panel.innerHTML = `
       <div class="fca-head" title="Kéo để di chuyển">
-        <b>💬 Comment Assistant</b>
+        <b>💬 Comment Assistant <small style="font-weight:400;color:#888">v${chrome.runtime.getManifest().version}</small></b>
         <span><span class="fca-btn-ico fca-toggle" title="Thu nhỏ">–</span></span>
       </div>
       <div class="fca-body">
@@ -337,6 +350,7 @@
 
   async function render() {
     if (!panel) return;
+    if (!alive()) return teardown();
     if (!document.contains(panel)) document.body.appendChild(panel); // Facebook có thể xoá node lạ
     panel.classList.toggle("fca-off", !settings.enabled);
     const state = await getState();
@@ -384,6 +398,7 @@
 
   // ---------- Quét ----------
   async function scan() {
+    if (!alive()) return teardown();
     if (!settings || !settings.enabled) return render();
     const state = await getState();
     for (const el of findPosts()) {
@@ -413,11 +428,12 @@
     });
     chrome.storage.onChanged.addListener(async (_, area) => { if (area !== "sync") return; settings = await getSettings(); fillTemplates(); matches.clear(); scan(); });
     let t = null;
-    new MutationObserver((muts) => {
-      if (muts.every((m) => panel.contains(m.target))) return;
+    observer = new MutationObserver((muts) => {
+      if (!panel || muts.every((m) => panel.contains(m.target))) return;
       clearTimeout(t); t = setTimeout(scan, 700);
-    }).observe(document.body, { childList: true, subtree: true });
-    setInterval(() => render().catch(() => {}), 1000);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    ticker = setInterval(() => render().catch(() => {}), 1000);
     scan();
   }
 

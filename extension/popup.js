@@ -33,5 +33,20 @@
     setTimeout(diag, 500);
   };
   diag();
+
+  // Phiên bản & kiểm tra bản mới trên GitHub
+  const cur = chrome.runtime.getManifest().version;
+  $("ver").textContent = "v" + cur;
+  $("reload").onclick = () => chrome.runtime.reload();
+  const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number);
+    for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+  fetch("https://raw.githubusercontent.com/dzone-source/aff-shopee/HEAD/extension/manifest.json", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((m) => {
+      $("upd").textContent = newer(m.version, cur)
+        ? `🆕 Có bản mới v${m.version}. Bấm đúp file update.bat trong thư mục plugin, rồi bấm "Tải lại plugin".`
+        : "✅ Đang dùng bản mới nhất.";
+    })
+    .catch(() => { $("upd").textContent = ""; });
   $("opts").onclick = (e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); };
 })();

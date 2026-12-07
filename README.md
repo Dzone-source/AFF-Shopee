@@ -3,13 +3,21 @@
 Tiện ích Chrome tìm bài viết Facebook theo từ khoá. Bấm **Điền & gửi** trên bảng nổi để tiện ích
 điền bình luận từ mẫu và tự nhấn Enter. Mỗi bình luận cần một lần bấm, có giới hạn tần suất và số lượng mỗi ngày.
 
-## Cài đặt
-1. Tải code: `git pull`, hoặc tải ZIP nhánh này rồi giải nén:
+## Cài đặt (lần đầu)
+1. Tải ZIP rồi giải nén vào **một thư mục cố định** (ví dụ `C:\FB-Comment-Assistant`):
    https://github.com/dzone-source/aff-shopee/archive/refs/heads/claude/kind-hypatia-mrt2cw.zip
 2. Mở `chrome://extensions`, bật **Developer mode**.
-3. Bấm **Load unpacked**, chọn đúng thư mục **`extension`** (thư mục có file `manifest.json`).
-   Nếu trước đó đã cài bản cũ: bấm **Remove** bản cũ rồi Load unpacked lại.
-3. Đăng nhập Facebook như bình thường. Tiện ích dùng phiên đăng nhập sẵn có của trình duyệt.
+3. Bấm **Load unpacked**, chọn thư mục **`extension`** bên trong (thư mục có file `manifest.json`).
+
+## Cập nhật (không cần xoá / cài lại)
+Nút ↻ trong `chrome://extensions` chỉ đọc lại **đúng thư mục đã chọn lúc cài**. Nếu giải nén ZIP mới ra
+thư mục khác thì ↻ không có tác dụng. Thay vào đó:
+1. Bấm đúp **`update.bat`** (Windows) hoặc chạy `./update.sh` (macOS/Linux) trong thư mục `extension`.
+   Script tự tải bản mới và ghi đè vào chính thư mục đó.
+2. Bấm ↻ ở plugin trong `chrome://extensions`, hoặc nút **🔄 Tải lại plugin** trong popup.
+   Các tab Facebook đang mở tự nạp bản mới, không cần F5.
+
+Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHub có bản mới hơn.
 
 ## Sử dụng
 - **Popup** (biểu tượng trên thanh công cụ): bật/tắt, chọn từ khoá rồi bấm "Tìm bài" để mở trang tìm kiếm bài viết.
