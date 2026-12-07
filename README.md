@@ -22,6 +22,10 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
 ## Sử dụng
 - **Popup** (biểu tượng trên thanh công cụ): bật/tắt, chọn từ khoá rồi bấm "Tìm bài" để mở trang tìm kiếm bài viết.
 - Cửa sổ nổi **💬 Comment Assistant** (góc dưới bên phải, kéo thả được, thu nhỏ thành bong bóng 💬):
+  - Ô **Từ khoá khớp**: gõ nhiều từ khoá cách nhau dấu phẩy rồi Enter (lưu ngay). Bài chứa chính xác bất kỳ
+    từ khoá nào đều được tính; danh sách ghi rõ bài khớp từ nào.
+  - Nút **🔎 Tìm tất cả**: mở mỗi từ khoá một tab tìm kiếm "Bài viết gần đây" (tối đa 10 tab).
+    Mỗi lúc chỉ MỘT tab được chạy đợt bình luận (khoá dùng chung), nên khoảng cách & giới hạn ngày vẫn đúng.
   - Nút lớn **▶ Bình luận 5 bài (cách 60s)**: một lần bấm chạy một đợt, lần lượt điền & gửi vào 5 bài khớp,
     mỗi bài cách nhau ~1 phút (+0–8s ngẫu nhiên). Bình luận bài đầu tiên ngay, rồi cuộn xuống bài kế tiếp bên dưới;
     chỉ khi bên dưới chưa có bài mới cuộn thêm để Facebook tải.

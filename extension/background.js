@@ -13,3 +13,12 @@ async function reinjectFacebookTabs() {
   return n;
 }
 chrome.runtime.onInstalled.addListener(() => { reinjectFacebookTabs(); });
+
+// Mở mỗi từ khoá một tab tìm kiếm (Facebook chỉ tìm được 1 từ khoá mỗi lần).
+importScripts("shared.js");
+chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (!msg || msg.type !== "fca-search") return;
+  const kws = (msg.keywords || []).slice(0, 10);
+  kws.forEach((k, i) => chrome.tabs.create({ url: searchPostsUrl(k, msg.recent !== false), active: i === 0 }));
+  reply({ opened: kws.length });
+});

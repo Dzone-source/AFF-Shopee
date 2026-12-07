@@ -406,6 +406,7 @@
     if (batch) { batch.stop = true; if (loading) loading.stop = true; setStatus("Đang dừng…"); return; }
     if (loading) { loading.stop = true; return; } // đang cuộn riêng: bấm lần nữa = dừng cuộn
     if (!(await preflight())) return;
+    if (!(await acquireLock())) { setStatus("Một tab Facebook khác đang chạy đợt bình luận. Chờ tab đó xong hoặc dừng nó."); return; }
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
@@ -425,6 +426,7 @@
           continue;
         }
         misses = 0;
+        await refreshLock();
         const r = await sendOne(id);
         if (r === "abort") { batch.stop = true; batch.reason = statusEl ? statusEl.textContent : ""; break; }
         if (r === true) {
@@ -432,7 +434,7 @@
           if (batch.done < total) {
             const wait = settings.batchDelaySeconds * 1000 + rand(0, 8000);
             batch.nextAt = Date.now() + wait;
-            while (Date.now() < batch.nextAt && !batch.stop) { render(); await sleep(500); }
+            while (Date.now() < batch.nextAt && !batch.stop) { render(); await sleep(500); await refreshLock(); }
             batch.nextAt = 0;
           }
         }
@@ -445,8 +447,33 @@
       const tail = st.batchRemaining > 0 ? ` Bấm lại để bình luận tiếp ${st.batchRemaining} bài còn lại.` : "";
       setStatus(`${batch.stop ? "Đã dừng" : "Xong đợt"}: gửi ${batch.done}/${total} bình luận.` + (batch.reason ? " — " + batch.reason : "") + tail);
     } finally {
-      batch = null; sending = false; render();
+      batch = null; sending = false; await releaseLock(); render();
+      if (needRescan) rescanAll();
     }
+  }
+
+  // ----- Khoá dùng chung giữa các tab: mỗi lúc chỉ MỘT tab chạy đợt bình luận -----
+  const TAB_TOKEN = Math.random().toString(36).slice(2);
+  const LOCK_TTL = 90000;
+  const getLock = () => new Promise((r) => chrome.storage.local.get({ fcaLock: null }, (o) => r(o.fcaLock)));
+  const setLock = (v) => new Promise((r) => chrome.storage.local.set({ fcaLock: v }, r));
+  async function acquireLock() {
+    const l = await getLock();
+    if (l && l.id !== TAB_TOKEN && l.until > Date.now()) return false;
+    await setLock({ id: TAB_TOKEN, until: Date.now() + LOCK_TTL });
+    await sleep(150);
+    const again = await getLock();
+    return !!again && again.id === TAB_TOKEN;
+  }
+  let lastRefresh = 0;
+  async function refreshLock() {
+    if (Date.now() - lastRefresh < 20000) return;
+    lastRefresh = Date.now();
+    await setLock({ id: TAB_TOKEN, until: Date.now() + LOCK_TTL });
+  }
+  async function releaseLock() {
+    const l = await getLock();
+    if (l && l.id === TAB_TOKEN) await setLock(null);
   }
 
   // ---------- Cửa sổ nổi ----------
@@ -467,6 +494,11 @@
       </div>
       <div class="fca-body">
         <div class="fca-info"></div>
+        <div class="fca-kwrow">
+          <input class="fca-kw-input" placeholder="Từ khoá khớp, cách nhau dấu phẩy" title="Bài chứa chính xác một trong các từ khoá này sẽ được bình luận. Enter để lưu.">
+          <button class="fca-kw-search" title="Mở mỗi từ khoá một tab tìm kiếm (bài viết gần đây)">🔎 Tìm tất cả</button>
+        </div>
+        <div class="fca-kw-note"></div>
         <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
         <button class="fca-big">▶ Điền & gửi bình luận</button>
         <button class="fca-scroll">⬇ Cuộn tìm bài</button>
@@ -483,6 +515,26 @@
     tplSel = panel.querySelector(".fca-tpl");
 
     bigBtn.onclick = () => runBatch();
+    const kwIn = panel.querySelector(".fca-kw-input");
+    const saveKw = async () => {
+      const kws = parseKeywords(kwIn.value);
+      if (kws.join("|") === settings.keywords.join("|")) return;
+      await saveSettings({ keywords: kws });
+      setStatus(kws.length ? `Đã lưu ${kws.length} từ khoá.` : "Đã xoá hết từ khoá.");
+    };
+    kwIn.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); saveKw(); kwIn.blur(); } });
+    kwIn.addEventListener("keyup", (e) => e.stopPropagation());   // không để phím tắt của Facebook bắt phím
+    kwIn.addEventListener("keypress", (e) => e.stopPropagation());
+    kwIn.addEventListener("blur", saveKw);
+    panel.querySelector(".fca-kw-search").onclick = async () => {
+      await saveKw();
+      const kws = settings.keywords.length ? settings.keywords : parseKeywords(kwIn.value);
+      if (!kws.length) return setStatus("Nhập ít nhất một từ khoá.");
+      chrome.runtime.sendMessage({ type: "fca-search", keywords: kws, recent: settings.sortRecent }, (r) => {
+        void chrome.runtime.lastError;
+        setStatus(r ? `Đã mở ${r.opened} tab tìm kiếm.` + (kws.length > 10 ? " (tối đa 10)" : "") : "Không mở được tab — hãy tải lại plugin.");
+      });
+    };
     panel.querySelector(".fca-scroll").onclick = () => {
       if (loading) { loading.stop = true; return; }
       loadMore(pendingCount() + Math.max(1, settings.batchSize));
@@ -499,7 +551,13 @@
     ls.set("fca-min", v ? "1" : "0");
   }
 
+  function fillKeywords() {
+    const kwIn = panel && panel.querySelector(".fca-kw-input");
+    if (kwIn && document.activeElement !== kwIn) kwIn.value = settings.keywords.join(", ");
+  }
+
   function fillTemplates() {
+    fillKeywords();
     const cur = tplSel.value;
     tplSel.innerHTML = `<option value="-1">🎲 Mẫu ngẫu nhiên</option>` +
       settings.templates.map((t, i) => `<option value="${i}"></option>`).join("");
@@ -566,6 +624,10 @@
     sb.textContent = loading ? "■ Dừng cuộn" : "⬇ Cuộn tìm bài";
     sb.disabled = !!batch && !loading;
     sb.classList.toggle("fca-stop", !!loading && !batch);
+    const q = searchKeyword();
+    panel.querySelector(".fca-kw-note").textContent =
+      (q ? `Trang đang tìm "${q}" — cũng được tính là từ khoá. ` : "") + (settings.exactMatch ? "Khớp chính xác cụm từ." : "Khớp gần đúng.");
+    panel.querySelector(".fca-kw-input").disabled = !!batch;
     bigBtn.classList.toggle("fca-stop", !!batch);
     if (batch) {
       bigBtn.disabled = false;
@@ -652,6 +714,13 @@
     render();
   }
 
+  let needRescan = false;
+  function rescanAll() {
+    needRescan = false;
+    for (const m of matches.values()) if (m.el) m.el.classList.remove("fca-match");
+    matches.clear(); matchedEls = new WeakSet(); scan();
+  }
+
   async function init() {
     if (!document.body) { setTimeout(init, 300); return; }
     buildPanel(); // hiện cửa sổ ngay, không chờ đọc cài đặt
@@ -662,7 +731,12 @@
       if (msg && msg.type === "fca-ping") reply({ ok: true });
       if (msg && msg.type === "fca-show") { window.__fcaShow(); reply({ ok: true }); }
     });
-    chrome.storage.onChanged.addListener(async (_, area) => { if (area !== "sync") return; settings = await getSettings(); fillTemplates(); matches.clear(); matchedEls = new WeakSet(); scan(); });
+    chrome.storage.onChanged.addListener(async (_, area) => {
+      if (area !== "sync") return;
+      settings = await getSettings(); fillTemplates();
+      if (batch) { needRescan = true; return; } // đang chạy đợt: quét lại sau khi đợt xong
+      rescanAll();
+    });
     let t = null;
     observer = new MutationObserver((muts) => {
       if (!panel || muts.every((m) => panel.contains(m.target))) return;

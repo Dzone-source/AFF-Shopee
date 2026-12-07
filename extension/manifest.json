@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FB Comment Assistant",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Tìm bài viết Facebook theo từ khoá, đánh dấu và điền sẵn bình luận từ mẫu. Người dùng tự xem và nhấn gửi.",
   "permissions": [
     "storage",

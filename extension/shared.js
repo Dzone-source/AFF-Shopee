@@ -25,6 +25,11 @@ function searchPostsUrl(q, recent) {
 
 // batchRemaining: số bài còn lại của đợt dừng giữa chừng (được chạy tiếp ngay, không phải chờ nghỉ).
 // lastBatchAt: lúc đợt gần nhất chạy ĐỦ số bài -> tính thời gian nghỉ giữa 2 đợt.
+// "mất xe, bị trộm xe" hoặc mỗi dòng một từ -> ["mất xe", "bị trộm xe"]
+function parseKeywords(str) {
+  return [...new Set(String(str || "").split(/[,\n;]/).map((x) => x.trim()).filter(Boolean))];
+}
+
 var STATE_DEFAULT = { lastCommentAt: 0, lastBatchAt: 0, batchRemaining: 0, day: "", countToday: 0, commentedIds: [] };
 
 function getSettings() {
