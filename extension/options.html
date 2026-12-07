@@ -23,7 +23,11 @@
   <textarea id="templates" style="min-height:160px"></textarea>
 
   <div class="inline">
-    <div><label>Khoảng cách tối thiểu (phút)</label><input type="number" id="minIntervalMinutes" min="1"></div>
+    <div><label>Số bài mỗi đợt</label><input type="number" id="batchSize" min="1" max="20"></div>
+    <div><label>Cách nhau (giây)</label><input type="number" id="batchDelaySeconds" min="30"></div>
+  </div>
+  <div class="inline">
+    <div><label>Nghỉ giữa 2 đợt (phút)</label><input type="number" id="minIntervalMinutes" min="1"></div>
     <div><label>Tối đa mỗi ngày</label><input type="number" id="maxPerDay" min="1"></div>
   </div>
 

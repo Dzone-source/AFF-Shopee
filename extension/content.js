@@ -21,11 +21,26 @@
     return /^(comment|reply|bình luận|phản hồi|trả lời)/.test(l);
   }
 
+  // Vùng KHÔNG phải bài viết: cửa sổ chat/Messenger, thanh bên, menu, thông báo.
+  const NOT_POST_AREA = [
+    "#fca-panel",
+    '[role="complementary"]', '[role="navigation"]', '[role="banner"]',
+    '[data-pagelet*="Chat"]', '[data-pagelet*="Messenger"]', '[data-pagelet*="RightRail"]', '[data-pagelet*="LeftRail"]',
+    '[aria-label*="chat" i]', '[aria-label*="Messenger"]', '[aria-label*="tin nhắn" i]', '[aria-label*="nhắn tin" i]',
+    '[aria-label*="message" i]', '[aria-label*="thông báo" i]', '[aria-label*="notification" i]'
+  ].join(",");
+
+  function inPostArea(el) {
+    if (el.closest(NOT_POST_AREA)) return false;
+    // Chỉ lấy bài trong cột nội dung chính (bảng tin, kết quả tìm kiếm, nhóm, trang cá nhân).
+    return !!el.closest('[role="main"]');
+  }
+
   function findPosts() {
     const all = [...document.querySelectorAll(POST_SEL)];
     return all.filter((el) => {
       if (isComment(el)) return false;
-      if (el.closest("#fca-panel")) return false;
+      if (!inPostArea(el)) return false;
       const parent = el.parentElement && el.parentElement.closest(POST_SEL);
       return !parent; // chỉ lấy khung ngoài cùng
     });
@@ -93,11 +108,20 @@
     return !!btn;
   }
 
+  // Chỉ chấp nhận ô nhập là ô BÌNH LUẬN — không bao giờ là ô nhắn tin.
+  function isCommentBox(box) {
+    if (!box || box.closest(NOT_POST_AREA)) return false;
+    const l = ((box.getAttribute("aria-label") || "") + " " + (box.getAttribute("aria-placeholder") || "")).toLowerCase();
+    return /bình luận|comment|trả lời|reply|phản hồi/.test(l);
+  }
+
   function findBox(post) {
-    const inPost = post.querySelector(BOX_SEL);
+    const inPost = [...post.querySelectorAll(BOX_SEL)].find(isCommentBox);
     if (inPost) return inPost;
-    const dlg = [...document.querySelectorAll('div[role="dialog"]')].pop();
-    return dlg ? dlg.querySelector(BOX_SEL) : null;
+    // Facebook đôi khi mở bài trong hộp thoại riêng: chỉ nhận hộp thoại chứa bài viết, không phải chat.
+    const dlg = [...document.querySelectorAll('div[role="dialog"]')].reverse()
+      .find((d) => !d.closest(NOT_POST_AREA) && !d.matches(NOT_POST_AREA) && d.querySelector('[role="article"], [aria-posinset]'));
+    return dlg ? [...dlg.querySelectorAll(BOX_SEL)].find(isCommentBox) || null : null;
   }
 
   function pressEnter(box) {
@@ -117,54 +141,101 @@
     return !!btn;
   }
 
-  async function fillAndSend(id) {
+  // Gửi một bình luận vào bài `id`. Trả về true nếu gửi được. Không kiểm tra thời gian chờ.
+  async function sendOne(id) {
     const m = matches.get(id);
-    if (!m || m.done || sending) return;
+    if (!m || m.done) return false;
+    if (!document.contains(m.el)) { setStatus("Bài viết đã bị cuộn mất khỏi trang, bỏ qua."); m.done = true; return false; }
+
+    m.el.scrollIntoView({ behavior: "smooth", block: "center" });
+    await sleep(rand(600, 1200));
+
+    let box = findBox(m.el);
+    if (!box) { openCommentBox(m.el); box = await waitFor(() => findBox(m.el)); }
+    if (!box) { setStatus("Không tìm thấy ô bình luận của bài này, bỏ qua."); m.done = true; return false; }
+
+    const pick = tplSel && +tplSel.value >= 0 && settings.templates[+tplSel.value];
+    const text = spin(pick || settings.templates[Math.floor(Math.random() * settings.templates.length)]);
+    box.focus();
+    await sleep(rand(300, 700));
+    document.execCommand("selectAll", false, null);
+    document.execCommand("insertText", false, text);
+    setStatus("Đã điền, đang gửi…");
+    await sleep(rand(1200, 2500));
+
+    const before = box.innerText.trim();
+    pressEnter(box);
+    await sleep(1200);
+    if (document.contains(box) && box.innerText.trim() === before && before) {
+      clickSubmitNear(box);
+      await sleep(1200);
+    }
+    const sent = !document.contains(box) || box.innerText.trim() === "";
+    if (!sent) { setStatus("Đã điền nhưng có vẻ chưa gửi được, bỏ qua bài này."); m.done = true; return false; }
+
+    const state = await getState();
+    state.lastCommentAt = Date.now();
+    state.countToday += 1;
+    state.commentedIds = [...state.commentedIds.slice(-1999), id];
+    await saveState(state);
+    m.done = true;
+    setStatus(`Đã gửi: "${text.slice(0, 60)}"`);
+    return true;
+  }
+
+  async function preflight() {
+    if (sending) return false;
     const state = await getState();
     const left = cooldownLeft(settings, state);
-    if (left === -1) return setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`);
-    if (left > 0) return setStatus(`Chưa tới lượt, chờ thêm ${fmt(left)}.`);
-    if (!settings.templates.length) return setStatus("Chưa có mẫu bình luận. Mở Cài đặt để thêm.");
-    if (!document.contains(m.el)) return setStatus("Bài viết đã bị cuộn mất khỏi trang, hãy cuộn lại tới bài đó.");
+    if (left === -1) { setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`); return false; }
+    if (left > 0) { setStatus(`Chưa tới lượt, chờ thêm ${fmt(left)}.`); return false; }
+    if (!settings.templates.length) { setStatus("Chưa có mẫu bình luận. Mở Cài đặt để thêm."); return false; }
+    return true;
+  }
 
-    sending = true;
-    render();
+  // Bình luận một bài cụ thể (nút trong danh sách).
+  async function fillAndSend(id) {
+    if (!(await preflight())) return;
+    sending = true; render();
+    try { await sendOne(id); } finally { sending = false; render(); }
+  }
+
+  // Đợt: bình luận lần lượt `batchSize` bài, mỗi bài cách nhau `batchDelaySeconds` giây.
+  let batch = null; // { done, total, nextAt, stop }
+  async function runBatch() {
+    if (batch) { batch.stop = true; setStatus("Đang dừng…"); return; }
+    if (!(await preflight())) return;
+    const total = Math.max(1, settings.batchSize);
+    batch = { done: 0, total, nextAt: 0, stop: false };
+    sending = true; render();
     try {
-      m.el.scrollIntoView({ behavior: "smooth", block: "center" });
-      await sleep(rand(600, 1200));
-
-      let box = findBox(m.el);
-      if (!box) { openCommentBox(m.el); box = await waitFor(() => findBox(m.el)); }
-      if (!box) return setStatus("Không tìm thấy ô bình luận. Hãy mở ô bình luận thủ công rồi bấm lại.");
-
-      const pick = tplSel && +tplSel.value >= 0 && settings.templates[+tplSel.value];
-      const text = spin(pick || settings.templates[Math.floor(Math.random() * settings.templates.length)]);
-      box.focus();
-      await sleep(rand(300, 700));
-      document.execCommand("selectAll", false, null);
-      document.execCommand("insertText", false, text);
-      setStatus("Đã điền, đang gửi…");
-      await sleep(rand(1200, 2500));
-
-      const before = box.innerText.trim();
-      pressEnter(box);
-      await sleep(1200);
-      if (document.contains(box) && box.innerText.trim() === before && before) {
-        clickSubmitNear(box);
-        await sleep(1200);
+      let misses = 0;
+      while (batch.done < total && !batch.stop) {
+        const state = await getState();
+        if (state.countToday >= settings.maxPerDay) { setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`); break; }
+        let id = pickNext();
+        if (!id) {
+          // Hết bài trên màn hình: cuộn xuống để Facebook tải thêm.
+          if (++misses > 5) { setStatus("Không còn bài khớp để bình luận."); break; }
+          setStatus("Đang cuộn để tìm thêm bài…");
+          window.scrollBy({ top: window.innerHeight * 1.5, behavior: "smooth" });
+          await sleep(2500); await scan();
+          continue;
+        }
+        misses = 0;
+        if (await sendOne(id)) {
+          batch.done += 1;
+          if (batch.done < total) {
+            const wait = settings.batchDelaySeconds * 1000 + rand(0, 8000);
+            batch.nextAt = Date.now() + wait;
+            while (Date.now() < batch.nextAt && !batch.stop) { render(); await sleep(500); }
+            batch.nextAt = 0;
+          }
+        }
       }
-      const sent = !document.contains(box) || box.innerText.trim() === "";
-      if (!sent) return setStatus("Đã điền nhưng có vẻ chưa gửi được. Hãy nhấn Enter thủ công.");
-
-      state.lastCommentAt = Date.now();
-      state.countToday += 1;
-      state.commentedIds = [...state.commentedIds.slice(-1999), id];
-      await saveState(state);
-      m.done = true;
-      setStatus(`Đã gửi: "${text.slice(0, 60)}"`);
+      setStatus(`${batch.stop ? "Đã dừng" : "Xong đợt"}: gửi ${batch.done}/${total} bình luận.`);
     } finally {
-      sending = false;
-      render();
+      batch = null; sending = false; render();
     }
   }
 
@@ -200,7 +271,7 @@
     bigBtn = panel.querySelector(".fca-big");
     tplSel = panel.querySelector(".fca-tpl");
 
-    bigBtn.onclick = () => sendNext();
+    bigBtn.onclick = () => runBatch();
     panel.querySelector(".fca-toggle").onclick = () => setMin(true);
     panel.querySelector(".fca-bubble").onclick = () => setMin(false);
     if (ls.get("fca-min") === "1") panel.classList.add("fca-min");
@@ -263,11 +334,6 @@
     return best;
   }
 
-  function sendNext() {
-    const id = pickNext();
-    if (!id) return setStatus("Chưa có bài khớp từ khoá trên trang. Cuộn thêm hoặc dùng \"Tìm bài\" trong popup.");
-    fillAndSend(id);
-  }
 
   async function render() {
     if (!panel) return;
@@ -276,16 +342,24 @@
     const state = await getState();
     const left = cooldownLeft(settings, state);
     const ready = left === 0 && !sending;
+    const n = Math.max(1, settings.batchSize);
     const pending = [...matches.values()].filter((m) => !m.done && document.contains(m.el)).length;
     infoEl.textContent = `Hôm nay ${state.countToday}/${settings.maxPerDay} · ${pending} bài chờ`;
     panel.querySelector(".fca-bubble").textContent = pending ? `💬 ${pending}` : "💬";
 
-    bigBtn.disabled = !ready || !pending;
-    bigBtn.textContent = sending ? "⏳ Đang gửi…"
-      : left === -1 ? `Đã đạt ${settings.maxPerDay} bình luận hôm nay`
-      : left > 0 ? `⏱ Lượt tiếp sau ${fmt(left)}`
-      : !pending ? "Chưa có bài khớp từ khoá"
-      : "▶ Điền & gửi bình luận";
+    bigBtn.classList.toggle("fca-stop", !!batch);
+    if (batch) {
+      bigBtn.disabled = false;
+      bigBtn.textContent = `■ Dừng (${batch.done}/${batch.total}` +
+        (batch.nextAt ? ` · bài tiếp sau ${Math.ceil((batch.nextAt - Date.now()) / 1000)}s)` : " · đang gửi…)");
+    } else {
+      bigBtn.disabled = !ready || !pending;
+      bigBtn.textContent = sending ? "⏳ Đang gửi…"
+        : left === -1 ? `Đã đạt ${settings.maxPerDay} bình luận hôm nay`
+        : left > 0 ? `⏱ Đợt tiếp theo sau ${fmt(left)}`
+        : !pending ? "Chưa có bài khớp từ khoá"
+        : `▶ Bình luận ${n} bài (cách ${settings.batchDelaySeconds}s)`;
+    }
 
     const items = [...matches.entries()].filter(([, m]) => document.contains(m.el) || m.done).slice(-30).reverse();
     if (!items.length) {

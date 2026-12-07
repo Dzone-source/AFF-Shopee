@@ -14,7 +14,11 @@ Tiện ích Chrome tìm bài viết Facebook theo từ khoá. Bấm **Điền & 
 ## Sử dụng
 - **Popup** (biểu tượng trên thanh công cụ): bật/tắt, chọn từ khoá rồi bấm "Tìm bài" để mở trang tìm kiếm bài viết.
 - Cửa sổ nổi **💬 Comment Assistant** (góc dưới bên phải, kéo thả được, thu nhỏ thành bong bóng 💬):
-  - Nút lớn **▶ Điền & gửi bình luận**: tự chọn bài khớp từ khoá gần giữa màn hình nhất rồi điền và gửi.
+  - Nút lớn **▶ Bình luận 5 bài (cách 60s)**: một lần bấm chạy một đợt, lần lượt điền & gửi vào 5 bài khớp,
+    mỗi bài cách nhau ~1 phút (+0–8s ngẫu nhiên). Hết bài trên màn hình thì tự cuộn xuống tìm thêm.
+    Bấm lại (**■ Dừng**) để dừng giữa chừng. Sau một đợt phải nghỉ theo "Nghỉ giữa 2 đợt".
+  - Chỉ đọc bài viết trong cột nội dung chính; bỏ qua cửa sổ chat/Messenger, thanh bên, thông báo.
+    Chỉ điền vào ô có nhãn "bình luận/comment", không bao giờ điền vào ô nhắn tin.
   - Ô chọn mẫu: "🎲 Mẫu ngẫu nhiên" hoặc một mẫu cụ thể.
   - Danh sách bài khớp, mỗi bài có nút Xem / Điền & gửi riêng.
 
@@ -24,7 +28,7 @@ Tiện ích Chrome tìm bài viết Facebook theo từ khoá. Bấm **Điền & 
 - Không thấy cửa sổ nổi? Bấm biểu tượng tiện ích → popup cho biết tiện ích có đang chạy trên tab không;
   bấm **🪟 Hiện cửa sổ nổi trên tab này** để nạp ngay. Chạy được trên www./web./m.facebook.com.
 - Ở trang tìm kiếm (`/search/posts/?q=...`), từ khoá đang tìm được dùng tự động.
-- **Cài đặt**: từ khoá, từ khoá loại trừ, mẫu bình luận (spintax `{a|b}`), khoảng cách tối thiểu giữa 2 lần (phút), số lần tối đa mỗi ngày, bỏ qua bài đã bình luận.
+- **Cài đặt**: từ khoá, từ khoá loại trừ, mẫu bình luận (spintax `{a|b}`), khoảng cách tối thiểu giữa 2 lần (phút), số bài mỗi đợt, khoảng cách giữa các bài (giây), nghỉ giữa 2 đợt (phút), số lần tối đa mỗi ngày, bỏ qua bài đã bình luận.
 
 ## Cấu trúc
 - `manifest.json`: khai báo quyền (MV3).

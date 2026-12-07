@@ -7,8 +7,10 @@ var DEFAULT_SETTINGS = {
     "{Chào|Hi} bạn, mình {thấy|đọc} bài này hay quá! {Tham khảo thêm|Xem thêm} nhé 😊",
     "{Cảm ơn|Thanks} bạn đã chia sẻ {thông tin|kinh nghiệm} hữu ích!"
   ],
-  minIntervalMinutes: 30,  // khoảng cách tối thiểu giữa 2 lần điền bình luận
-  maxPerDay: 5,            // tối đa số bình luận mỗi ngày
+  batchSize: 5,            // số bài bình luận mỗi đợt (1 lần bấm)
+  batchDelaySeconds: 60,   // khoảng cách giữa 2 bình luận trong một đợt (giây)
+  minIntervalMinutes: 30,  // nghỉ tối thiểu giữa 2 đợt (phút)
+  maxPerDay: 10,           // tối đa số bình luận mỗi ngày
   skipCommented: true      // bỏ qua bài đã bình luận
 };
 
