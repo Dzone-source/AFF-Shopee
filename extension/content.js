@@ -57,16 +57,24 @@
     return !bad || !main.contains(bad) || bad === main;
   }
 
+  // Khung bài "chắc chắn": có số thứ tự bài, khối FeedUnit, hoặc role=article (không phải bình luận).
+  const STRONG_SEL = 'div[aria-posinset], div[data-pagelet^="FeedUnit"], div[role="article"]';
   function findPosts() {
-    const all = [...document.querySelectorAll(POST_SEL)];
-    scanStats.frames = all.filter((el) => !isComment(el)).length;
     scanStats.outside = 0;
-    return all.filter((el) => {
-      if (isComment(el)) return false;
+    const strong = [...document.querySelectorAll(STRONG_SEL)].filter((el) => !isComment(el));
+    const okStrong = strong.filter((el) => {
       if (!inPostArea(el)) { scanStats.outside++; return false; }
-      const parent = el.parentElement && el.parentElement.closest(POST_SEL);
-      return !parent; // chỉ lấy khung ngoài cùng
+      return true;
     });
+    // Lấy khung ngoài cùng trong nhóm "chắc chắn" (bài chia sẻ lồng trong bài -> tính là 1 bài).
+    const top = okStrong.filter((el) => !okStrong.some((o) => o !== el && o.contains(el)));
+    // Con trực tiếp của feed chỉ dùng khi KHÔNG chứa / nằm trong khung "chắc chắn" nào
+    // (tránh gộp nhiều bài trong một khung thành một bài).
+    const weak = [...document.querySelectorAll('div[role="feed"] > div')].filter((el) =>
+      inPostArea(el) && !top.some((t) => el.contains(t) || t.contains(el)));
+    const all = [...top, ...weak];
+    scanStats.frames = all.length;
+    return all;
   }
 
   // ---------- Đọc nội dung bài (bỏ chữ ẩn / chữ chống bot của Facebook) ----------
@@ -87,7 +95,9 @@
       if (!t) continue;
       const pe = n.parentElement;
       if (!pe || pe.closest("#fca-panel, .fca-bar")) continue;
-      if (pe.closest('[aria-hidden="true"], [hidden], [role="button"], [role="toolbar"], form')) continue;
+      if (pe.closest('[aria-hidden="true"], [hidden], [role="toolbar"], form')) continue;
+      const btn = pe.closest('[role="button"]');
+      if (btn && node.contains(btn) && (btn.textContent || "").length < 60) continue; // nút nhỏ: Thích, Bình luận, Xem thêm…
       const art = pe.closest('[role="article"]');
       if (art && art !== node && node.contains(art) && isComment(art)) continue; // bỏ chữ trong bình luận
       const cs = getComputedStyle(pe);
@@ -97,16 +107,35 @@
     return parts.join(" ").replace(/\s+/g, " ").replace(/(\bFacebook\b\s*){2,}/g, " ").trim();
   }
 
+  // Chữ của một khối nội dung: dùng innerText (giữ nguyên chữ in đậm / link nằm giữa câu),
+  // bỏ nút "Xem thêm", nhãn rác "Facebook".
+  const SEE_MORE = /^(xem thêm|see more)…?$/i;
+  function blockText(node) {
+    let t = "";
+    try { t = node.innerText || ""; } catch (_) {}
+    if (!t.trim()) t = visibleText(node);
+    return t.replace(/\u00a0/g, " ").replace(/(…|\.\.\.)?\s*(xem thêm|see more)\s*$/i, "")
+      .replace(/\s+/g, " ").replace(/(\bFacebook\b\s*){2,}/g, " ").trim();
+  }
+  function inCommentOf(node, el) {
+    const art = node.closest('[role="article"]');
+    return !!art && art !== el && el.contains(art) && isComment(art);
+  }
+  const DIR_SEL = 'div[dir="auto"], span[dir="auto"]';
+
   // Nội dung bài viết: ưu tiên khối "message" của Facebook, sau đó các đoạn văn bản dir="auto".
   function postMessage(el) {
-    const msg = el.querySelector(MSG_SEL);
-    if (msg) { const t = visibleText(msg); if (t) return t; }
+    const msg = [...el.querySelectorAll(MSG_SEL)].find((m) => !inCommentOf(m, el));
+    if (msg) { const t = blockText(msg); if (t) return t; }
     const seen = new Set(), out = [];
-    for (const d of el.querySelectorAll('div[dir="auto"], span[dir="auto"]')) {
-      if (d.closest('[role="article"][aria-label], form, h2, h3, h4, [role="button"]')) continue; // bỏ bình luận, tiêu đề, nút
-      if ([...d.querySelectorAll('div[dir="auto"]')].length) continue; // chỉ lấy khối trong cùng
-      const t = visibleText(d);
-      if (t.length < 3 || t === "Facebook" || seen.has(t)) continue;
+    for (const d of el.querySelectorAll(DIR_SEL)) {
+      if (inCommentOf(d, el) || d.closest("form, h2, h3, h4")) continue; // bỏ bình luận, tiêu đề, ô nhập
+      const b = d.closest('[role="button"]');
+      if (b && el.contains(b) && (b.textContent || "").length < 60) continue; // nút nhỏ
+      const outer = d.parentElement && d.parentElement.closest(DIR_SEL);
+      if (outer && el.contains(outer)) continue; // chỉ lấy khối ngoài cùng (giữ nguyên câu)
+      const t = blockText(d);
+      if (t.length < 2 || t === "Facebook" || SEE_MORE.test(t) || seen.has(t)) continue;
       seen.add(t); out.push(t);
     }
     if (out.length) return out.join(" ").trim();
@@ -115,6 +144,18 @@
     let t = visibleText(el);
     if (author && t.startsWith(author)) t = t.slice(author.length).trim();
     return t;
+  }
+
+  // Bấm "Xem thêm" để mở phần bài bị rút gọn (mỗi bài một lần). Không bấm link, không bấm "Xem thêm bình luận".
+  const expanded = new WeakSet();
+  function expandSeeMore(el) {
+    if (expanded.has(el)) return false;
+    const btn = [...el.querySelectorAll('[role="button"], span, div')].find((b) =>
+      SEE_MORE.test((b.textContent || "").trim()) && b.children.length <= 1 && !b.closest("a[href]") && !inCommentOf(b, el) && !b.closest("form"));
+    if (!btn) return false;
+    expanded.add(el);
+    (btn.closest('[role="button"]') || btn).click();
+    return true;
   }
 
   function postAuthor(el) {
@@ -525,7 +566,10 @@
   let batch = null; // { done, total, nextAt, stop }
   async function runBatch() {
     if (batch) { batch.stop = true; if (loading) loading.stop = true; setStatus("Đang dừng…"); return; }
-    if (loading) { loading.stop = true; return; } // đang cuộn riêng: bấm lần nữa = dừng cuộn
+    if (loading) { // đang cuộn tìm bài: dừng cuộn rồi bắt đầu bình luận luôn
+      loading.stop = true;
+      await waitFor(() => (!loading ? true : null), 5000);
+    }
     if (!(await preflight())) return;
     if (!(await acquireLock())) { setStatus("Một tab Facebook khác đang chạy đợt bình luận. Chờ tab đó xong hoặc dừng nó."); return; }
     const st0 = await getState();
@@ -899,6 +943,7 @@
     if (!st.posts) lines.push("→ Không nhận ra bài nào: hãy cuộn xuống cho Facebook tải bài, hoặc bấm 📋 bên dưới và gửi cho người hỗ trợ.");
     if (st.outside) lines.push(`→ ${st.outside} khung bị bỏ vì nằm ngoài cột bài viết (chat, thanh bên).`);
     if (st.noText) lines.push(`→ ${st.noText} bài chưa đọc được nội dung (đang tải, hoặc chỉ có ảnh/video).`);
+    if (st.expanding) lines.push(`→ Đang mở "Xem thêm" ở ${st.expanding} bài để đọc hết nội dung…`);
     if (st.noKw) lines.push(`→ ${st.noKw} bài không ${kwDesc}.`);
     if (st.commented) lines.push(`→ ${st.commented} bài đã bình luận trước đó (bỏ qua).`);
     if (st.lowEng) lines.push(`→ ${st.lowEng} bài chưa đủ tương tác (👍≥${settings.minReactions} / 💬≥${settings.minComments} / ↗≥${settings.minShares}). Đặt về 0 để tắt lọc.`);
@@ -931,14 +976,18 @@
     if (!settings || !settings.enabled) return render();
     const state = await getState();
     const posts = findPosts();
-    Object.assign(scanStats, { posts: posts.length, noText: 0, noKw: 0, commented: 0, lowEng: 0, samples: [] });
+    Object.assign(scanStats, { posts: posts.length, noText: 0, noKw: 0, commented: 0, lowEng: 0, expanding: 0, samples: [] });
     for (const el of posts) {
       const message = postMessage(el);
       if (scanStats.samples.length < 5) scanStats.samples.push({ len: message.length, tag: el.getAttribute("role") || (el.hasAttribute("aria-posinset") ? "posinset" : "div"), eng: engagement(el).known });
-      if (message.length < 10) { scanStats.noText++; continue; } // khung đang tải / quảng cáo / không có nội dung: chờ lần quét sau
+      if (message.length < 2) { expandSeeMore(el); scanStats.noText++; continue; } // đang tải / chỉ có ảnh: chờ lần quét sau
       const author = postAuthor(el);
       const kw = matchKeyword(message); // chỉ xét nội dung bài, không xét tên người đăng
-      if (!kw) { scanStats.noKw++; continue; }
+      if (!kw) {
+        // Bài bị rút gọn "… Xem thêm": mở ra rồi đọc lại ở lần quét sau (từ khoá có thể ở phần bị ẩn).
+        if (expandSeeMore(el)) scanStats.expanding++;
+        scanStats.noKw++; continue;
+      }
       if (matchedEls.has(el)) continue; // khung này đã có trong danh sách (dù nội dung đổi)
       // Bỏ khung lồng trong / bao ngoài một bài đã có (cùng một bài).
       if ([...matches.values()].some((m) => document.contains(m.el) && (m.el.contains(el) || el.contains(m.el)))) continue;
