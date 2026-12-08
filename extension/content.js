@@ -225,6 +225,7 @@
   // Bấm "Xem thêm" để mở phần bài bị rút gọn (mỗi bài một lần). Không bấm link, không bấm "Xem thêm bình luận".
   const expanded = new WeakSet();
   function expandSeeMore(el) {
+    if (TH) return false; // Threads: bài hiện đủ nội dung; "Xem thêm" ở trang tìm kiếm là link sang trang khác -> không bấm
     const btns = [...el.querySelectorAll('[role="button"], span, div')].filter((b) =>
       SEE_MORE.test((b.textContent || "").trim()) && b.children.length <= 1 && !b.closest("a[href]") && !inCommentOf(b, el) && !b.closest("form"))
       .map((b) => b.closest('[role="button"]') || b).filter((b) => !expanded.has(b));
@@ -308,6 +309,7 @@
 
   // Ở trang tìm kiếm (/search/...?q=...), dùng luôn từ khoá đang tìm.
   function searchKeyword() {
+    if (TH) return null; // Threads đổi ?q= theo từng chữ đang gõ -> chỉ dùng từ khoá đã đặt
     if (!location.pathname.startsWith("/search")) return null;
     const q = new URLSearchParams(location.search).get("q");
     return q ? q.trim() : null;
@@ -1139,18 +1141,24 @@
     if (!settings.sortRecent || settings.sortBy === "engagement") return false; // tương tác cao: giữ "Kết quả hàng đầu"
     const u = new URL(location.href);
     let target = null;
-    if (TH) {
-      if (/^\/search\/?$/.test(u.pathname) && u.searchParams.get("q") && !u.searchParams.get("filter")) {
-        u.searchParams.set("serp_type", "default"); u.searchParams.set("filter", "recent"); target = u.toString();
-      }
-    } else if (/^\/search\/posts\/?$/.test(u.pathname) && u.searchParams.get("q") && !u.searchParams.get("filters")) {
+    // Threads: KHÔNG tự tải lại trang (Threads đổi địa chỉ ngay khi gõ ô tìm kiếm -> tải lại liên tục).
+    // Tab do nút "Tìm tất cả" mở đã có sẵn bộ lọc "Gần đây".
+    if (TH) return false;
+    if (/^\/search\/posts\/?$/.test(u.pathname) && u.searchParams.get("q") && !u.searchParams.get("filters")) {
       u.searchParams.set("filters", RECENT_FILTER); target = u.toString();
     } else if (/^\/groups\/[^/]+\/?$/.test(u.pathname) && !u.searchParams.get("sorting_setting")) {
       u.searchParams.set("sorting_setting", "CHRONOLOGICAL"); target = u.toString();
     }
     if (!target) return false;
     const flag = "fca-sorted:" + location.pathname + location.search;
-    try { if (sessionStorage.getItem(flag)) return false; sessionStorage.setItem(flag, "1"); } catch (_) { return false; }
+    try {
+      if (sessionStorage.getItem(flag)) return false;
+      // Chốt an toàn: không tự chuyển trang quá 2 lần trong 1 phút (tránh tải lại liên tục).
+      const hist = JSON.parse(sessionStorage.getItem("fca-redirects") || "[]").filter((t) => Date.now() - t < 60000);
+      if (hist.length >= 2) return false;
+      sessionStorage.setItem("fca-redirects", JSON.stringify([...hist, Date.now()]));
+      sessionStorage.setItem(flag, "1");
+    } catch (_) { return false; }
     setStatus("Đang chuyển sang bài mới nhất…");
     location.replace(target);
     return true;
