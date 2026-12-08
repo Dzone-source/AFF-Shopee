@@ -29,6 +29,14 @@ function searchPostsUrl(q, recent) {
     (recent ? "&filters=" + encodeURIComponent(RECENT_FILTER) : "");
 }
 
+// Tìm kiếm trên Threads: tab "Gần đây" (filter=recent) hoặc "Hàng đầu".
+function threadsSearchUrl(q, recent) {
+  return "https://www.threads.com/search?q=" + encodeURIComponent(q) + "&serp_type=default" + (recent ? "&filter=recent" : "");
+}
+function searchUrlFor(site, q, recent) {
+  return site === "threads" ? threadsSearchUrl(q, recent) : searchPostsUrl(q, recent);
+}
+
 // batchRemaining: số bài còn lại của đợt dừng giữa chừng (được chạy tiếp ngay, không phải chờ nghỉ).
 // lastBatchAt: lúc đợt gần nhất chạy ĐỦ số bài -> tính thời gian nghỉ giữa 2 đợt.
 // "mất xe, bị trộm xe" hoặc mỗi dòng một từ -> ["mất xe", "bị trộm xe"]
@@ -68,13 +76,22 @@ function saveSettings(s) {
 function todayKey() {
   return new Date().toISOString().slice(0, 10);
 }
-async function getState() {
-  const st = await new Promise((r) => chrome.storage.local.get(STATE_DEFAULT, r));
+// Mỗi trang (Facebook / Threads) có bộ đếm, danh sách bài đã bình luận riêng.
+// Facebook dùng khoá gốc (giữ dữ liệu cũ), Threads dùng tiền tố "th_".
+var STATE_NS = typeof STATE_NS === "string" ? STATE_NS : ""; // giữ giá trị nếu shared.js được nạp lại vào tab
+async function getState(ns = STATE_NS) {
+  const defs = {};
+  for (const k in STATE_DEFAULT) defs[ns + k] = STATE_DEFAULT[k];
+  const raw = await new Promise((r) => chrome.storage.local.get(defs, r));
+  const st = {};
+  for (const k in STATE_DEFAULT) st[k] = raw[ns + k];
   if (st.day !== todayKey()) { st.day = todayKey(); st.countToday = 0; st.pendingToday = 0; st.hiddenToday = 0; }
   return st;
 }
-function saveState(st) {
-  return new Promise((r) => chrome.storage.local.set(st, r));
+function saveState(st, ns = STATE_NS) {
+  const o = {};
+  for (const k in STATE_DEFAULT) if (k in st) o[ns + k] = st[k];
+  return new Promise((r) => chrome.storage.local.set(o, r));
 }
 
 // Spintax: "{a|b|c}" -> chọn ngẫu nhiên, hỗ trợ lồng nhau.

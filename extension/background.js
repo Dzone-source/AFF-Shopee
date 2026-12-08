@@ -1,7 +1,7 @@
 // Sau khi cài / bấm Tải lại plugin: nạp lại script vào các tab Facebook đang mở,
 // để không phải nhấn F5 từng tab.
 async function reinjectFacebookTabs() {
-  const tabs = await chrome.tabs.query({ url: "https://*.facebook.com/*" });
+  const tabs = await chrome.tabs.query({ url: ["https://*.facebook.com/*", "https://*.threads.com/*", "https://*.threads.net/*"] });
   let n = 0;
   for (const tab of tabs) {
     try {
@@ -19,6 +19,6 @@ importScripts("shared.js");
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (!msg || msg.type !== "fca-search") return;
   const kws = (msg.keywords || []).slice(0, 10);
-  kws.forEach((k, i) => chrome.tabs.create({ url: searchPostsUrl(k, msg.recent !== false), active: i === 0 }));
+  kws.forEach((k, i) => chrome.tabs.create({ url: searchUrlFor(msg.site, k, msg.recent !== false), active: i === 0 }));
   reply({ opened: kws.length });
 });

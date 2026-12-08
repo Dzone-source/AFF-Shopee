@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "FB Comment Assistant",
-  "version": "1.17.0",
-  "description": "Tìm bài viết Facebook theo từ khoá, đánh dấu và điền sẵn bình luận từ mẫu. Người dùng tự xem và nhấn gửi.",
+  "name": "FB & Threads Comment Assistant",
+  "version": "1.18.0",
+  "description": "Tìm bài viết Facebook / Threads theo từ khoá và bình luận từ mẫu. Mỗi lần chạy do người dùng bấm, có giới hạn mỗi ngày.",
   "permissions": [
     "storage",
     "scripting",
@@ -10,17 +10,21 @@
     "tabs"
   ],
   "host_permissions": [
-    "https://*.facebook.com/*"
+    "https://*.facebook.com/*",
+    "https://*.threads.com/*",
+    "https://*.threads.net/*"
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "FB Comment Assistant"
+    "default_title": "FB & Threads Comment Assistant"
   },
   "options_page": "options.html",
   "content_scripts": [
     {
       "matches": [
-        "https://*.facebook.com/*"
+        "https://*.facebook.com/*",
+        "https://*.threads.com/*",
+        "https://*.threads.net/*"
       ],
       "js": [
         "shared.js",

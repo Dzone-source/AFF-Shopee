@@ -5,7 +5,11 @@
   window.__fcaLoaded = true;
   // Xoá cửa sổ còn sót của bản cũ (sau khi bấm Tải lại plugin).
   document.querySelectorAll("#fca-panel").forEach((el) => el.remove());
-  console.log("[FB Comment Assistant] đã chạy trên", location.href);
+  console.log("[Comment Assistant] đã chạy trên", location.href);
+  // Trang đang chạy: Facebook hay Threads (threads.com / threads.net).
+  const TH = /(^|\.)threads\.(com|net)$/.test(location.hostname);
+  const SITE = TH ? "threads" : "facebook";
+  STATE_NS = TH ? "th_" : ""; // bộ đếm & danh sách đã bình luận riêng cho Threads
   let settings = { ...DEFAULT_SETTINGS };
   const matches = new Map(); // id -> { el, kw, snippet, done }
   let matchedEls = new WeakSet();
@@ -59,7 +63,63 @@
 
   // Khung bài "chắc chắn": có số thứ tự bài, khối FeedUnit, hoặc role=article (không phải bình luận).
   const STRONG_SEL = 'div[aria-posinset], div[data-pagelet^="FeedUnit"], div[role="article"]';
+  // ---------- Threads: mỗi bài là một khối "pressable" có link /@tên/post/mã ----------
+  const TH_POST_SEL = 'div[data-pressable-container="true"]';
+  function findPostsThreads() {
+    scanStats.outside = 0;
+    let all = [...document.querySelectorAll(TH_POST_SEL)];
+    if (!all.length) {
+      // Dự phòng: khung gần nhất chứa link thời gian của bài và nút Trả lời.
+      all = [...document.querySelectorAll('a[href*="/post/"] time')].map((t) => {
+        let e = t.closest("a");
+        for (let i = 0; i < 8 && e && e.parentElement; i++) { e = e.parentElement; if (threadsReplyButton(e)) return e; }
+        return null;
+      }).filter(Boolean);
+    }
+    all = all.filter((el) => {
+      if (el.closest('#fca-panel, [role="dialog"]')) { scanStats.outside++; return false; } // bỏ bài hiện trong khung soạn trả lời
+      return true;
+    });
+    const top = [...new Set(all)].filter((el) => !all.some((o) => o !== el && o.contains(el)));
+    scanStats.frames = top.length;
+    return top;
+  }
+  function threadsReplyButton(el) {
+    const svg = [...el.querySelectorAll("svg[aria-label]")].find((s) => /^(reply|trả lời|phản hồi|comment|bình luận)$/i.test((s.getAttribute("aria-label") || "").trim()));
+    return svg ? (svg.closest('[role="button"], button, a') || svg.parentElement) : null;
+  }
+  function postMessageThreads(el) {
+    const seen = new Set(), out = [];
+    for (const d of el.querySelectorAll('span[dir="auto"], div[dir="auto"]')) {
+      if (d.closest('a[href], [role="button"], button, time, h1, h2, h3')) continue; // tên người đăng, nút, thời gian
+      const outer = d.parentElement && d.parentElement.closest('span[dir="auto"], div[dir="auto"]');
+      if (outer && el.contains(outer) && !outer.closest('a[href], [role="button"], button')) continue;
+      const t = blockText(d);
+      if (t.length < 2 || /^[\d.,\s]+[kmn]?$/i.test(t) || /^(dịch|translate|xem bản dịch|see translation|tác giả|author)$/i.test(t) || seen.has(t)) continue;
+      seen.add(t); out.push(t);
+    }
+    return out.join(" ").trim();
+  }
+  function postAuthorThreads(el) {
+    const a = [...el.querySelectorAll('a[href^="/@"], a[href*="threads.com/@"], a[href*="threads.net/@"]')].find((x) => !/\/post\//.test(x.getAttribute("href") || "") && (x.textContent || "").trim());
+    return a ? a.textContent.trim().slice(0, 40) : "";
+  }
+  function engagementThreads(el) {
+    const get = (re) => {
+      for (const s of el.querySelectorAll("svg[aria-label]")) {
+        if (!re.test((s.getAttribute("aria-label") || "").trim())) continue;
+        const b = s.closest('[role="button"], button') || s.parentElement;
+        return parseCount((b.textContent || "").trim()) ?? 0;
+      }
+      return null;
+    };
+    const r = get(/^(like|unlike|thích|bỏ thích)$/i), c = get(/^(reply|trả lời|phản hồi|comment|bình luận)$/i), s = get(/^(repost|đăng lại)$/i);
+    const score = (r || 0) + 2 * (c || 0) + 3 * (s || 0);
+    return { r, c, s, score, known: r != null || c != null || s != null };
+  }
+
   function findPosts() {
+    if (TH) return findPostsThreads();
     scanStats.outside = 0;
     const strong = [...document.querySelectorAll(STRONG_SEL)].filter((el) => !isComment(el));
     const okStrong = strong.filter((el) => {
@@ -126,6 +186,7 @@
 
   // Nội dung bài viết: ưu tiên khối "message" của Facebook, sau đó các đoạn văn bản dir="auto".
   function postMessage(el) {
+    if (TH) return postMessageThreads(el);
     // Bài chia sẻ lại: có lời của người chia sẻ + nội dung bài gốc lồng bên trong -> đọc CẢ HAI.
     const msgs = [...el.querySelectorAll(MSG_SEL)].filter((m) => !inCommentOf(m, el) && !(m.parentElement && m.parentElement.closest(MSG_SEL)));
     if (msgs.length) {
@@ -172,6 +233,7 @@
   }
 
   function postAuthor(el) {
+    if (TH) return postAuthorThreads(el);
     const h = el.querySelector("h2 strong, h3 strong, h4 strong, h2 a, h3 a, h4 a, strong a, a strong");
     const t = h ? visibleText(h) : "";
     return t && t !== "Facebook" ? t.slice(0, 40) : "";
@@ -225,6 +287,13 @@
     return id;
   }
   function computeId(el) {
+    if (TH) {
+      // Link thời gian của bài: /@tên/post/MÃ (bỏ phần /media, ?xmt=...)
+      const links = [...el.querySelectorAll('a[href*="/post/"]')];
+      const a = links.find((x) => x.querySelector("time")) || links[0];
+      if (a) { try { const mm = new URL(a.href).pathname.match(/\/@[^/]+\/post\/[^/?#]+/); if (mm) return mm[0]; } catch (_) {} }
+      return authorKey(el, postMessage(el));
+    }
     for (const a of el.querySelectorAll('a[href*="/posts/"], a[href*="story_fbid"], a[href*="/permalink/"], a[href*="/videos/"], a[href*="/reel/"], a[href*="/photo"][href*="fbid="]')) {
       const art = a.closest('[role="article"]');
       if (art && art !== el && el.contains(art) && isComment(art)) continue; // link trong bình luận
@@ -252,6 +321,7 @@
   const RE_COMMENTS = /^(\d[\d.,]*\s*(?:k|n|tr|m)?)\s*(bình luận|comments?)$/iu;
   const RE_SHARES = /^(\d[\d.,]*\s*(?:k|n|tr|m)?)\s*(lượt chia sẻ|chia sẻ|shares?)$/iu;
   function engagement(el) {
+    if (TH) return engagementThreads(el);
     let r = null, c = null, s = null;
     // Cảm xúc: phần tử có nhãn "Tất cả cảm xúc" / "All reactions" (số nằm trong nhãn hoặc ngay cạnh).
     for (const n of el.querySelectorAll('[aria-label*="cảm xúc" i], [aria-label*="reactions" i]')) {
@@ -331,6 +401,7 @@
   }
 
   function openCommentBox(post) {
+    if (TH) { const b = threadsReplyButton(post); if (b) b.click(); return !!b; }
     const btn = [...post.querySelectorAll('[role="button"], [aria-label]')].find((el) => {
       const l = (el.getAttribute("aria-label") || el.textContent || "").trim().toLowerCase();
       return /^(bình luận|viết bình luận|comment|leave a comment|write a comment)/.test(l);
@@ -341,17 +412,20 @@
 
   // Chỉ chấp nhận ô nhập là ô BÌNH LUẬN — không bao giờ là ô nhắn tin.
   function isCommentBox(box) {
+    if (TH) return !!box && !box.closest("#fca-panel"); // Threads: ô soạn trả lời (trong bài hoặc trong khung trả lời vừa mở)
     if (!box || box.closest(NOT_POST_AREA)) return false;
     const l = ((box.getAttribute("aria-label") || "") + " " + (box.getAttribute("aria-placeholder") || "")).toLowerCase();
     return /bình luận|comment|trả lời|reply|phản hồi/.test(l);
   }
 
   function boxInPost(post) {
+    if (TH) return null; // Threads: luôn mở khung "Trả lời" của đúng bài
     return [...post.querySelectorAll(BOX_SEL)].find(isCommentBox) || null;
   }
 
   // ----- Hộp thoại bài viết (Facebook mở bài trong cửa sổ nổi khi bấm "Bình luận" ở trang tìm kiếm) -----
   function postDialogs() {
+    if (TH) return [...document.querySelectorAll('div[role="dialog"]')].filter((d) => d.isConnected && !d.closest("#fca-panel"));
     return [...document.querySelectorAll('div[role="dialog"]')]
       .filter((d) => d.isConnected && !d.closest("#fca-panel") && !d.matches(NOT_POST_AREA) && !d.closest(NOT_POST_AREA));
   }
@@ -362,7 +436,7 @@
       if (!open.length) return true;
       for (const d of open) {
         const btn = d.querySelector('[aria-label="Đóng"], [aria-label="Close"], [aria-label="Đóng hộp thoại"]') ||
-          [...d.querySelectorAll('[role="button"], button')].find((b) => /^(ok|đóng|close|đã hiểu|got it|xong|done)$/i.test((b.textContent || "").trim()));
+          [...d.querySelectorAll('[role="button"], button')].find((b) => /^(ok|đóng|close|đã hiểu|got it|xong|done|cancel|hủy|huỷ|discard|bỏ|loại bỏ|bỏ qua)$/i.test((b.textContent || "").trim()));
         if (btn) btn.click();
         else d.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true }));
       }
@@ -402,6 +476,14 @@
     box.dispatchEvent(new KeyboardEvent("keydown", opts));
     box.dispatchEvent(new KeyboardEvent("keypress", opts));
     box.dispatchEvent(new KeyboardEvent("keyup", opts));
+  }
+
+  function clickThreadsPost(box) {
+    const scope = box.closest('[role="dialog"]') || box.parentElement?.parentElement?.parentElement?.parentElement || document;
+    const btn = [...scope.querySelectorAll('[role="button"], button')].find((b) =>
+      /^(post|đăng|reply|trả lời)$/i.test((b.textContent || "").trim()) && b.getAttribute("aria-disabled") !== "true" && !b.disabled);
+    if (btn) btn.click();
+    return !!btn;
   }
 
   function clickSubmitNear(box) {
@@ -533,11 +615,16 @@
     m.done = true; // đánh dấu trước khi gửi: dù kết quả thế nào cũng không thử lại bài này
     const before = box.innerText.trim();
     const watch = watchCommentStatus(m.el, dialog, text);
-    pressEnter(box);
-    await sleep(1200);
-    if (document.contains(box) && box.innerText.trim() === before && before) {
-      clickSubmitNear(box);
+    if (TH) {
+      clickThreadsPost(box); // Threads: Enter chỉ xuống dòng, phải bấm "Đăng"
+      await waitFor(() => !document.contains(box) || box.innerText.trim() === "" || null, 6000);
+    } else {
+      pressEnter(box);
       await sleep(1200);
+      if (document.contains(box) && box.innerText.trim() === before && before) {
+        clickSubmitNear(box);
+        await sleep(1200);
+      }
     }
     const sent = !document.contains(box) || box.innerText.trim() === "";
     // Đợi tối đa ~10 giây xem Facebook báo bình luận "chờ duyệt" / "bị ẩn" không, rồi đi tiếp.
@@ -550,7 +637,7 @@
 
     // Lưu ngay là "đã bình luận" để không bao giờ bình luận lại bài này.
     const state = await getState();
-    const keys = [...new Set([...(m.keys || [id]), ...(dialog && postMessage(dialog) ? [authorKey(dialog, postMessage(dialog))] : [])])].filter((k) => k && k !== "t:" && !k.endsWith("|"));
+    const keys = [...new Set([...(m.keys || [id]), ...(dialog && postMessage(dialog) ? [authorKey(dialog, postMessage(dialog))] : [])])].filter((k) => k && k !== "t:" && !k.endsWith("|") && !k.startsWith("a:|")); // bỏ khoá thiếu tên người đăng
     state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys];
     if (sent) {
       state.lastCommentAt = Date.now(); state.countToday += 1;
@@ -679,7 +766,7 @@
     if (batch) { batch.stop = true; if (loading) loading.stop = true; setStatus("Đang dừng…"); return; }
     if (loading) { loading.stop = true; await waitFor(() => (!loading ? true : null), 5000); }
     if (!(await preflight())) return;
-    if (!(await acquireLock())) { setStatus("Một tab Facebook khác đang chạy. Chờ tab đó xong hoặc dừng nó."); return; }
+    if (!(await acquireLock())) { setStatus((TH ? "Một tab Threads khác" : "Một tab Facebook khác") + " đang chạy. Chờ tab đó xong hoặc dừng nó."); return; }
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
@@ -724,7 +811,7 @@
           if (m.status === "pending") batch.shortUntil = Date.now() + PENDING_SKIP_S * 1000;
           if (batch.hiddenStreak >= 2) {
             batch.stop = true;
-            batch.reason = "2 bình luận liên tiếp bị ẩn / không đăng được — Facebook có thể đang hạn chế tài khoản. Dừng để an toàn; nên nghỉ một thời gian.";
+            batch.reason = "2 bình luận liên tiếp bị ẩn / không đăng được — " + (TH ? "Threads" : "Facebook") + " có thể đang hạn chế tài khoản. Dừng để an toàn; nên nghỉ một thời gian.";
             break;
           }
         }
@@ -745,8 +832,8 @@
   // ----- Khoá dùng chung giữa các tab: mỗi lúc chỉ MỘT tab chạy đợt bình luận -----
   const TAB_TOKEN = Math.random().toString(36).slice(2);
   const LOCK_TTL = 90000;
-  const getLock = () => new Promise((r) => chrome.storage.local.get({ fcaLock: null }, (o) => r(o.fcaLock)));
-  const setLock = (v) => new Promise((r) => chrome.storage.local.set({ fcaLock: v }, r));
+  const getLock = () => new Promise((r) => chrome.storage.local.get({ ["fcaLock" + STATE_NS]: null }, (o) => r(o["fcaLock" + STATE_NS])));
+  const setLock = (v) => new Promise((r) => chrome.storage.local.set({ ["fcaLock" + STATE_NS]: v }, r));
   async function acquireLock() {
     const l = await getLock();
     if (l && l.id !== TAB_TOKEN && l.until > Date.now()) return false;
@@ -780,7 +867,7 @@
     panel.id = "fca-panel";
     panel.innerHTML = `
       <div class="fca-head" title="Kéo để di chuyển">
-        <b>💬 Comment Assistant <small style="font-weight:400;color:#888">v${chrome.runtime.getManifest().version}</small></b>
+        <b>💬 Comment Assistant${TH ? " · Threads" : ""} <small style="font-weight:400;color:#888">v${chrome.runtime.getManifest().version}</small></b>
         <span><span class="fca-btn-ico fca-toggle" title="Thu nhỏ">–</span></span>
       </div>
       <div class="fca-body">
@@ -867,7 +954,7 @@
       await saveKw();
       const kws = settings.keywords.length ? settings.keywords : parseKeywords(kwIn.value);
       if (!kws.length) return setStatus("Nhập ít nhất một từ khoá.");
-      chrome.runtime.sendMessage({ type: "fca-search", keywords: kws, recent: settings.sortRecent && settings.sortBy !== "engagement" }, (r) => {
+      chrome.runtime.sendMessage({ type: "fca-search", site: SITE, keywords: kws, recent: settings.sortRecent && settings.sortBy !== "engagement" }, (r) => {
         void chrome.runtime.lastError;
         setStatus(r ? `Đã mở ${r.opened} tab tìm kiếm.` + (kws.length > 10 ? " (tối đa 10)" : "") : "Không mở được tab — hãy tải lại plugin.");
       });
@@ -1052,7 +1139,11 @@
     if (!settings.sortRecent || settings.sortBy === "engagement") return false; // tương tác cao: giữ "Kết quả hàng đầu"
     const u = new URL(location.href);
     let target = null;
-    if (/^\/search\/posts\/?$/.test(u.pathname) && u.searchParams.get("q") && !u.searchParams.get("filters")) {
+    if (TH) {
+      if (/^\/search\/?$/.test(u.pathname) && u.searchParams.get("q") && !u.searchParams.get("filter")) {
+        u.searchParams.set("serp_type", "default"); u.searchParams.set("filter", "recent"); target = u.toString();
+      }
+    } else if (/^\/search\/posts\/?$/.test(u.pathname) && u.searchParams.get("q") && !u.searchParams.get("filters")) {
       u.searchParams.set("filters", RECENT_FILTER); target = u.toString();
     } else if (/^\/groups\/[^/]+\/?$/.test(u.pathname) && !u.searchParams.get("sorting_setting")) {
       u.searchParams.set("sorting_setting", "CHRONOLOGICAL"); target = u.toString();
@@ -1075,7 +1166,7 @@
       ? `chứa chính xác "${settings.exactKeywords.join('", "')}" (ô viền cam)`
       : `chứa ${settings.exactMatch ? "chính xác " : ""}"${activeKeywords().join('", "') || "(chưa có từ khoá)"}"`;
     lines.push(`Tìm thấy ${st.posts} bài trên trang.` + (loading ? " Đang cuộn tìm thêm…" : " Bấm ▶ Chạy để tự cuộn tìm bài."));
-    if (!st.posts) lines.push("→ Không nhận ra bài nào: hãy cuộn xuống cho Facebook tải bài, hoặc bấm 📋 bên dưới và gửi cho người hỗ trợ.");
+    if (!st.posts) lines.push("→ Không nhận ra bài nào: hãy cuộn xuống cho trang tải bài, hoặc bấm 📋 bên dưới và gửi cho người hỗ trợ.");
     if (st.outside) lines.push(`→ ${st.outside} khung bị bỏ vì nằm ngoài cột bài viết (chat, thanh bên).`);
     if (st.noText) lines.push(`→ ${st.noText} bài chưa đọc được nội dung (đang tải, hoặc chỉ có ảnh/video).`);
     if (st.expanding) lines.push(`→ Đang mở "Xem thêm" ở ${st.expanding} bài để đọc hết nội dung…`);
@@ -1089,12 +1180,12 @@
   async function copyDiagnostics() {
     const page = location.pathname.startsWith("/search") ? "search" : location.pathname.startsWith("/groups") ? "group" : location.pathname === "/" ? "feed" : "other";
     const report = {
-      version: chrome.runtime.getManifest().version, page, sortParam: !!new URL(location.href).searchParams.get("filters"),
+      version: chrome.runtime.getManifest().version, site: SITE, page, sortParam: !!new URL(location.href).searchParams.get("filters"),
       counts: { ...scanStats, samples: undefined }, samples: scanStats.samples,
       dom: {
         main: document.querySelectorAll('[role="main"]').length, feed: document.querySelectorAll('[role="feed"]').length,
         posinset: document.querySelectorAll("[aria-posinset]").length, article: document.querySelectorAll('[role="article"]').length,
-        feedUnit: document.querySelectorAll('[data-pagelet^="FeedUnit"]').length, dialogs: document.querySelectorAll('[role="dialog"]').length
+        feedUnit: document.querySelectorAll('[data-pagelet^="FeedUnit"]').length, thPressable: document.querySelectorAll(TH_POST_SEL).length, thPostLinks: document.querySelectorAll('a[href*="/post/"]').length, dialogs: document.querySelectorAll('[role="dialog"]').length
       },
       settings: { keywords: settings.keywords.length, exactKeywords: (settings.exactKeywords || []).length, exactMatch: settings.exactMatch,
         minReactions: settings.minReactions, minComments: settings.minComments, minShares: settings.minShares, sortBy: settings.sortBy, enabled: settings.enabled }

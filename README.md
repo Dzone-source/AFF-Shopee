@@ -1,7 +1,17 @@
-# FB Comment Assistant (Chrome extension)
+# FB & Threads Comment Assistant (Chrome extension)
 
 Tiện ích Chrome tìm bài viết Facebook theo từ khoá và bình luận từ mẫu. Chỉ có **một nút ▶ Chạy**:
 mỗi lần bấm, tiện ích bình luận tối đa "bài/lần" bài (≤ 20), cách nhau 5 phút, có giới hạn số bình luận mỗi ngày.
+
+## Threads
+Chạy trên **threads.com** (và threads.net) giống hệt Facebook: cùng cửa sổ nổi (tiêu đề ghi "· Threads"),
+cùng một nút **▶ Chạy**, cùng từ khoá / mẫu bình luận / khoảng cách / số bài mỗi lần.
+- Nút **🔎 Tìm tất cả** trên Threads mở trang tìm kiếm Threads, tự chọn tab **Gần đây**.
+  Trong popup có ô chọn **Facebook / Threads** cho nút "Tìm bài".
+- Bình luận = bấm **Trả lời** của đúng bài → điền mẫu → bấm **Đăng** (Threads không gửi bằng Enter).
+- **Giới hạn mỗi ngày, bài đã bình luận, thời gian nghỉ tính RIÊNG** cho Threads và Facebook
+  (ví dụ giới hạn 10 = tối đa 10 trên Facebook và 10 trên Threads).
+- Mỗi lúc chỉ một tab Threads (và một tab Facebook) được chạy.
 
 ## Cài đặt (lần đầu)
 1. Tải ZIP rồi giải nén vào **một thư mục cố định** (ví dụ `C:\FB-Comment-Assistant`):
