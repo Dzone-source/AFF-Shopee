@@ -308,11 +308,15 @@
   }
 
   // Ở trang tìm kiếm (/search/...?q=...), dùng luôn từ khoá đang tìm.
+  // Từ khoá trong địa chỉ trang tìm kiếm (bỏ ngoặc kép nếu tìm theo cụm).
+  function urlQuery() {
+    if (!location.pathname.startsWith("/search")) return null;
+    const q = (new URLSearchParams(location.search).get("q") || "").trim().replace(/^"(.*)"$/, "$1").trim();
+    return q || null;
+  }
   function searchKeyword() {
     if (TH) return null; // Threads đổi ?q= theo từng chữ đang gõ -> chỉ dùng từ khoá đã đặt
-    if (!location.pathname.startsWith("/search")) return null;
-    const q = new URLSearchParams(location.search).get("q");
-    return q ? q.trim() : null;
+    return urlQuery();
   }
   function activeKeywords() {
     const q = searchKeyword();
@@ -706,7 +710,7 @@
         await scan();
         const have = pendingCount();
         if (have >= want) break;
-        setStatus(`Đang cuộn tìm bài… (${have}/${want})`);
+        setStatus(`Đang cuộn tìm bài… đã xem ${scanStats.posts} bài, ${matches.size} bài khớp`);
         const h0 = document.documentElement.scrollHeight, y0 = window.scrollY;
         await smoothScrollBy(window.innerHeight * 0.9);
         await waitFor(() => document.documentElement.scrollHeight > h0 || null, 2500);
@@ -762,6 +766,23 @@
     return id;
   }
 
+  // ----- Tự chuyển sang từ khoá tiếp theo khi trang tìm kiếm này hết bài khớp (cùng một lần chạy) -----
+  const RESUME_KEY = "fca-resume";
+  let resumeCtx = null; // { searched: [...] } khi lần chạy được tiếp tục sau khi chuyển trang
+  function nextSearch(searched) {
+    if (!settings.autoNextKeyword) return null;
+    const cur = urlQuery();
+    if (!cur) return null; // chỉ tự chuyển khi đang ở trang tìm kiếm
+    const kws = settings.keywords || [];
+    const i = kws.findIndex((k) => norm(k) === norm(cur));
+    for (let j = 1; j <= kws.length; j++) {
+      const k = kws[(i + j + kws.length) % kws.length];
+      if (k && !searched.includes(norm(k)) && norm(k) !== norm(cur))
+        return { kw: k, url: searchUrlFor(SITE, k, settings.sortRecent && settings.sortBy !== "engagement", settings.quoteSearch) };
+    }
+    return null;
+  }
+
   const PENDING_SKIP_S = 60; // bình luận chờ duyệt: sau 60 giây chuyển sang bài tiếp, không chờ hết thời gian giãn cách
 
   async function runBatch() {
@@ -772,7 +793,9 @@
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
-    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find", shortUntil: 0, hiddenStreak: 0 };
+    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find", shortUntil: 0, hiddenStreak: 0, next: null };
+    const searched = resumeCtx ? resumeCtx.searched : (urlQuery() ? [norm(urlQuery())] : []);
+    resumeCtx = null;
     sending = true; render();
     try {
       while (batch.done < total && !batch.stop) {
@@ -787,7 +810,14 @@
         setStatus("Đang tìm bài…");
         const id = await findNextPost();
         if (batch.stop) break;
-        if (!id) { batch.reason = "Không còn bài phù hợp trên trang (mở tab tìm kiếm khác hoặc đổi từ khoá)."; break; }
+        if (!id) {
+          const nx = nextSearch(searched);
+          if (nx) { batch.next = nx; break; }
+          batch.reason = searched.length > 1
+            ? `Đã tìm hết ${searched.length} từ khoá, không còn bài phù hợp.`
+            : "Không còn bài phù hợp trên trang (mở tab tìm kiếm khác hoặc đổi từ khoá).";
+          break;
+        }
         const m = matches.get(id);
         markCurrent(m.el);
         await scrollToPost(m.el);
@@ -826,7 +856,15 @@
       const tail = st.batchRemaining > 0 ? ` Bấm ▶ để chạy tiếp ${st.batchRemaining} bài còn lại.` : "";
       setStatus(`${batch.stop ? "Đã dừng" : "Xong"}: đã bình luận ${batch.done}/${total} bài.` + (batch.reason ? " — " + batch.reason : "") + tail);
     } finally {
+      const nx = batch && !batch.stop ? batch.next : null;
       batch = null; sending = false; await releaseLock(); render();
+      if (nx) {
+        // Chuyển trang tìm kiếm rồi tự chạy tiếp phần còn lại của lần chạy này.
+        try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched: [...searched, norm(nx.kw)] })); } catch (_) {}
+        setStatus(`Hết bài khớp ở từ khoá này — chuyển sang tìm "${nx.kw}"…`);
+        setTimeout(() => location.assign(nx.url), 1500);
+        return;
+      }
       if (needRescan) rescanAll();
     }
   }
@@ -956,7 +994,7 @@
       await saveKw();
       const kws = settings.keywords.length ? settings.keywords : parseKeywords(kwIn.value);
       if (!kws.length) return setStatus("Nhập ít nhất một từ khoá.");
-      chrome.runtime.sendMessage({ type: "fca-search", site: SITE, keywords: kws, recent: settings.sortRecent && settings.sortBy !== "engagement" }, (r) => {
+      chrome.runtime.sendMessage({ type: "fca-search", site: SITE, quote: settings.quoteSearch, keywords: kws, recent: settings.sortRecent && settings.sortBy !== "engagement" }, (r) => {
         void chrome.runtime.lastError;
         setStatus(r ? `Đã mở ${r.opened} tab tìm kiếm.` + (kws.length > 10 ? " (tối đa 10)" : "") : "Không mở được tab — hãy tải lại plugin.");
       });
@@ -1283,6 +1321,14 @@
     observer.observe(document.body, { childList: true, subtree: true });
     ticker = setInterval(() => render().catch(() => {}), 1000);
     scan();
+    // Lần chạy vừa chuyển sang trang tìm từ khoá mới (cùng tab, trong 2 phút) -> chạy tiếp.
+    let r = null;
+    try { r = JSON.parse(sessionStorage.getItem(RESUME_KEY) || "null"); sessionStorage.removeItem(RESUME_KEY); } catch (_) {}
+    if (r && Date.now() - r.at < 120000 && settings.enabled && Array.isArray(r.searched)) {
+      resumeCtx = { searched: r.searched };
+      setStatus(`Tiếp tục lần chạy với từ khoá "${urlQuery() || ""}"…`);
+      setTimeout(() => { if (!batch) runBatch(); }, 4000);
+    }
   }
 
   init();

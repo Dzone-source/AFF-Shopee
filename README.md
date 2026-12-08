@@ -12,6 +12,12 @@ cùng một nút **▶ Chạy**, cùng từ khoá / mẫu bình luận / khoản
 - **Giới hạn mỗi ngày, bài đã bình luận, thời gian nghỉ tính RIÊNG** cho Threads và Facebook
   (ví dụ giới hạn 10 = tối đa 10 trên Facebook và 10 trên Threads).
 - Mỗi lúc chỉ một tab Threads (và một tab Facebook) được chạy.
+- **Tìm kiếm Threads "loãng"** (nhiều kết quả chỉ dính một chữ): trong Cài đặt bật
+  **Tìm cụm từ trong ngoặc kép** để tìm `"mất xe"` thay vì `mất xe`.
+- **Tự chuyển từ khoá** (bật sẵn, cả Facebook và Threads): khi đang chạy trên trang tìm kiếm mà hết bài khớp,
+  tiện ích tự mở trang tìm từ khoá tiếp theo trong danh sách và chạy tiếp phần còn lại của lần chạy đó
+  (vẫn tính số bài/lần, giới hạn ngày; dừng khi đã tìm hết các từ khoá). Tắt trong Cài đặt.
+- Khi đang cuộn tìm, bảng hiện "đã xem N bài, M bài khớp" để biết trang tìm kiếm có hiệu quả không.
 
 ## Cài đặt (lần đầu)
 1. Tải ZIP rồi giải nén vào **một thư mục cố định** (ví dụ `C:\FB-Comment-Assistant`):

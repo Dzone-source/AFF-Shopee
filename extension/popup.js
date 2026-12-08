@@ -8,11 +8,11 @@
   s.keywords.forEach((k) => { const o = document.createElement("option"); o.textContent = k; $("kw").appendChild(o); });
   $("searchAll").onclick = () => {
     if (!s.keywords.length) return;
-    chrome.runtime.sendMessage({ type: "fca-search", site: $("site").value, keywords: s.keywords, recent: s.sortRecent && s.sortBy !== "engagement" }, () => void chrome.runtime.lastError);
+    chrome.runtime.sendMessage({ type: "fca-search", site: $("site").value, quote: s.quoteSearch, keywords: s.keywords, recent: s.sortRecent && s.sortBy !== "engagement" }, () => void chrome.runtime.lastError);
   };
   $("search").onclick = () => {
     const q = $("kw").value;
-    if (q) chrome.tabs.create({ url: searchUrlFor($("site").value, q, s.sortRecent && s.sortBy !== "engagement") });
+    if (q) chrome.tabs.create({ url: searchUrlFor($("site").value, q, s.sortRecent && s.sortBy !== "engagement", s.quoteSearch) });
   };
   const left = cooldownLeft(s, st);
   $("stats").textContent = `Hôm nay — Facebook: ${st.countToday}/${s.maxPerDay}, Threads: ${stTh.countToday}/${s.maxPerDay} bình luận. ` +

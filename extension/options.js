@@ -12,6 +12,8 @@
   $("batchDelaySeconds").value = s.batchDelaySeconds;
   $("skipCommented").checked = s.skipCommented;
   $("sortRecent").checked = s.sortRecent;
+  $("quoteSearch").checked = s.quoteSearch;
+  $("autoNextKeyword").checked = s.autoNextKeyword;
   $("sortBy").value = s.sortBy;
   $("minReactions").value = s.minReactions;
   $("minComments").value = s.minComments;
@@ -30,6 +32,8 @@
       batchDelaySeconds: Math.max(30, +$("batchDelaySeconds").value || 300),
       skipCommented: $("skipCommented").checked,
       sortRecent: $("sortRecent").checked,
+      quoteSearch: $("quoteSearch").checked,
+      autoNextKeyword: $("autoNextKeyword").checked,
       sortBy: $("sortBy").value,
       minReactions: Math.max(0, +$("minReactions").value || 0),
       minComments: Math.max(0, +$("minComments").value || 0),

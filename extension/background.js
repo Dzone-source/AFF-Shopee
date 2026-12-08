@@ -19,6 +19,6 @@ importScripts("shared.js");
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (!msg || msg.type !== "fca-search") return;
   const kws = (msg.keywords || []).slice(0, 10);
-  kws.forEach((k, i) => chrome.tabs.create({ url: searchUrlFor(msg.site, k, msg.recent !== false), active: i === 0 }));
+  kws.forEach((k, i) => chrome.tabs.create({ url: searchUrlFor(msg.site, k, msg.recent !== false, !!msg.quote), active: i === 0 }));
   reply({ opened: kws.length });
 });

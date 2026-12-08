@@ -19,6 +19,8 @@ var DEFAULT_SETTINGS = {
   minReactions: 0,         // lọc: tối thiểu lượt cảm xúc (0 = không lọc)
   minComments: 0,          // lọc: tối thiểu bình luận
   minShares: 0,            // lọc: tối thiểu lượt chia sẻ
+  quoteSearch: false,      // tìm cụm từ trong ngoặc kép ("mất xe") để kết quả tìm kiếm sát hơn
+  autoNextKeyword: true,   // hết bài khớp ở từ khoá này -> tự mở tìm kiếm từ khoá tiếp theo (trong cùng lần chạy)
   sortRecent: true         // tự chuyển sang "Bài viết gần đây" (tìm kiếm) / "Mới nhất" (nhóm)
 };
 
@@ -33,7 +35,8 @@ function searchPostsUrl(q, recent) {
 function threadsSearchUrl(q, recent) {
   return "https://www.threads.com/search?q=" + encodeURIComponent(q) + "&serp_type=default" + (recent ? "&filter=recent" : "");
 }
-function searchUrlFor(site, q, recent) {
+function searchUrlFor(site, q, recent, quote) {
+  if (quote && q && !/^".*"$/.test(q)) q = '"' + q + '"';
   return site === "threads" ? threadsSearchUrl(q, recent) : searchPostsUrl(q, recent);
 }
 
