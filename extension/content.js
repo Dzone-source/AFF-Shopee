@@ -974,7 +974,12 @@
     if (batch) { batch.stop = true; if (loading) loading.stop = true; setStatus("Đang dừng…"); return; }
     if (loading) { loading.stop = true; await waitFor(() => (!loading ? true : null), 5000); }
     if (!(await preflight())) return;
-    if (!(await acquireLock())) { setStatus((TH ? "Một tab Threads khác" : "Một tab Facebook khác") + " đang chạy. Chờ tab đó xong hoặc dừng nó."); return; }
+    if (!(await acquireLock())) {
+      const l = await getLock();
+      const sec = l ? Math.max(1, Math.ceil((l.until - Date.now()) / 1000)) : 0;
+      setStatus((TH ? "Một tab Threads khác" : "Một tab Facebook khác") + ` đang chạy. Dừng tab đó, hoặc nếu đã đóng tab đó thì chờ ${sec}s rồi bấm lại.`);
+      return;
+    }
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
@@ -1062,7 +1067,14 @@
   }
 
   // ----- Khoá dùng chung giữa các tab: mỗi lúc chỉ MỘT tab chạy đợt bình luận -----
-  const TAB_TOKEN = Math.random().toString(36).slice(2);
+  // Mã của TAB (giữ nguyên khi tab chuyển trang, ví dụ mở reel rồi quay lại) -> tab tự nhận lại khoá của mình.
+  const TAB_TOKEN = (() => {
+    try {
+      let t = sessionStorage.getItem("fca-tab");
+      if (!t) { t = Math.random().toString(36).slice(2); sessionStorage.setItem("fca-tab", t); }
+      return t;
+    } catch (_) { return Math.random().toString(36).slice(2); }
+  })();
   const LOCK_TTL = 90000;
   const getLock = () => new Promise((r) => chrome.storage.local.get({ ["fcaLock" + STATE_NS]: null }, (o) => r(o["fcaLock" + STATE_NS])));
   const setLock = (v) => new Promise((r) => chrome.storage.local.set({ ["fcaLock" + STATE_NS]: v }, r));
