@@ -36,9 +36,10 @@ function searchPostsUrl(q, recent) {
 function threadsSearchUrl(q, recent) {
   return "https://www.threads.com/search?q=" + encodeURIComponent(q) + "&serp_type=default" + (recent ? "&filter=recent" : "");
 }
-// Tìm Reels trên Facebook (trang kết quả là lưới các reel).
+// Tìm Reels trên Facebook: dùng trang tìm kiếm Video (reel hiện trong kết quả video).
+// (Đường dẫn /search/reels/ không có trên bản web -> Facebook báo "không xem được nội dung này".)
 function searchReelsUrl(q) {
-  return "https://www.facebook.com/search/reels/?q=" + encodeURIComponent(q);
+  return "https://www.facebook.com/search/videos/?q=" + encodeURIComponent(q);
 }
 function searchUrlFor(site, q, recent, quote, type) {
   if (quote && q && !/^".*"$/.test(q)) q = '"' + q + '"';

@@ -64,7 +64,7 @@
   // Khung bài "chắc chắn": có số thứ tự bài, khối FeedUnit, hoặc role=article (không phải bình luận).
   const STRONG_SEL = 'div[aria-posinset], div[data-pagelet^="FeedUnit"], div[role="article"]';
   // ---------- Facebook Reels ----------
-  const reelsSearch = () => !TH && /^\/search\/reels\/?/.test(location.pathname); // trang kết quả tìm Reels (lưới)
+  const reelsSearch = () => !TH && /^\/search\/(reels|videos)\/?/.test(location.pathname); // trang kết quả tìm Video / Reels
   const onReelPage = () => !TH && /^\/reel\//.test(location.pathname);           // trang xem một reel
   const reelCards = new WeakSet();
   const reelPath = (href) => { try { const mm = new URL(href, location.href).pathname.match(/\/reel\/[^/?#]+/); return mm ? mm[0] : null; } catch (_) { return null; } };
@@ -1395,7 +1395,10 @@
       ? `chứa chính xác "${settings.exactKeywords.join('", "')}" (ô viền cam)`
       : `chứa ${settings.exactMatch ? "chính xác " : ""}"${activeKeywords().join('", "') || "(chưa có từ khoá)"}"`;
     lines.push(`Tìm thấy ${st.posts} bài trên trang.` + (loading ? " Đang cuộn tìm thêm…" : " Bấm ▶ Chạy để tự cuộn tìm bài."));
-    if (!st.posts) lines.push("→ Không nhận ra bài nào: hãy cuộn xuống cho trang tải bài, hoặc bấm 📋 bên dưới và gửi cho người hỗ trợ.");
+    if (location.pathname.startsWith("/search") && reelUnavailable())
+      lines.push("→ Facebook báo trang tìm kiếm này không xem được. Bấm lại 🔎 Tìm tất cả (bản mới dùng trang tìm Video cho Reels).");
+    if (!st.posts && reelsSearch()) lines.push("→ Trang kết quả chưa có reel nào (chỉ lấy kết quả là reel, bỏ video thường). Cuộn xuống hoặc đổi từ khoá.");
+    else if (!st.posts) lines.push("→ Không nhận ra bài nào: hãy cuộn xuống cho trang tải bài, hoặc bấm 📋 bên dưới và gửi cho người hỗ trợ.");
     if (st.outside) lines.push(`→ ${st.outside} khung bị bỏ vì nằm ngoài cột bài viết (chat, thanh bên).`);
     if (st.noText) lines.push(`→ ${st.noText} bài chưa đọc được nội dung (đang tải, hoặc chỉ có ảnh/video).`);
     if (st.expanding) lines.push(`→ Đang mở "Xem thêm" ở ${st.expanding} bài để đọc hết nội dung…`);
