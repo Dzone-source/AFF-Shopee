@@ -3,6 +3,15 @@
 Tiện ích Chrome tìm bài viết Facebook theo từ khoá và bình luận từ mẫu. Chỉ có **một nút ▶ Chạy**:
 mỗi lần bấm, tiện ích bình luận tối đa "bài/lần" bài (≤ 20), cách nhau 5 phút, có giới hạn số bình luận mỗi ngày.
 
+## Facebook Reels
+- Ô chọn **📝 Bài viết / 🎬 Reels** cạnh nút **🔎 Tìm tất cả** (popup: chọn **FB Reels**): chọn Reels thì mở
+  trang tìm kiếm Reels của Facebook cho mỗi từ khoá.
+- Trên trang kết quả Reels, danh sách lấy chú thích của từng reel để khớp từ khoá (bỏ số lượt xem, thời lượng).
+- Bấm **▶ Chạy**: chờ tới lượt → **mở reel** → bấm Bình luận → điền mẫu + Enter → ở lại vài giây →
+  **quay lại trang kết quả** → reel tiếp theo. Cùng khoảng cách 5 phút, số bài/lần, giới hạn ngày như bài viết;
+  reel đã bình luận không bình luận lại. Hết reel khớp thì tự chuyển từ khoá tiếp theo (như bài viết).
+- Không bao giờ điền vào ô chat Messenger trên trang reel.
+
 ## Threads
 Chạy trên **threads.com** (và threads.net) giống hệt Facebook: cùng cửa sổ nổi (tiêu đề ghi "· Threads"),
 cùng một nút **▶ Chạy**, cùng từ khoá / mẫu bình luận / khoảng cách / số bài mỗi lần.

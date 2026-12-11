@@ -63,6 +63,39 @@
 
   // Khung bài "chắc chắn": có số thứ tự bài, khối FeedUnit, hoặc role=article (không phải bình luận).
   const STRONG_SEL = 'div[aria-posinset], div[data-pagelet^="FeedUnit"], div[role="article"]';
+  // ---------- Facebook Reels ----------
+  const reelsSearch = () => !TH && /^\/search\/reels\/?/.test(location.pathname); // trang kết quả tìm Reels (lưới)
+  const onReelPage = () => !TH && /^\/reel\//.test(location.pathname);           // trang xem một reel
+  const reelCards = new WeakSet();
+  const reelPath = (href) => { try { const mm = new URL(href, location.href).pathname.match(/\/reel\/[^/?#]+/); return mm ? mm[0] : null; } catch (_) { return null; } };
+  // Mỗi ô reel trong lưới kết quả: khung lớn nhất chỉ chứa link của đúng một reel (ảnh + chú thích).
+  function findReelCards() {
+    scanStats.outside = 0;
+    const main = document.querySelector('[role="main"]') || document.body;
+    const byId = new Map();
+    for (const a of main.querySelectorAll('a[href*="/reel/"]')) {
+      if (a.closest("#fca-panel")) continue;
+      const id = reelPath(a.getAttribute("href"));
+      if (!id || byId.has(id)) continue;
+      let card = a;
+      for (let i = 0; i < 6 && card.parentElement && card.parentElement !== main; i++) {
+        const p = card.parentElement;
+        const ids = new Set([...p.querySelectorAll('a[href*="/reel/"]')].map((x) => reelPath(x.getAttribute("href"))));
+        if (ids.size > 1) break;
+        card = p;
+      }
+      byId.set(id, card);
+    }
+    const cards = [...byId.values()];
+    cards.forEach((c) => reelCards.add(c));
+    scanStats.frames = cards.length;
+    return cards;
+  }
+  // Chú thích của reel trong lưới (bỏ số lượt xem, thời lượng).
+  function reelCaption(card) {
+    return visibleText(card).replace(/\d[\d.,]*\s*(k|n|tr|m)?\s*(lượt xem|views?)/gi, " ").replace(/\b\d{1,2}:\d{2}\b/g, " ").replace(/\s+/g, " ").trim();
+  }
+
   // ---------- Threads: mỗi bài là một khối "pressable" có link /@tên/post/mã ----------
   const TH_POST_SEL = 'div[data-pressable-container="true"]';
   function findPostsThreads() {
@@ -120,6 +153,7 @@
 
   function findPosts() {
     if (TH) return findPostsThreads();
+    if (reelsSearch()) return findReelCards();
     scanStats.outside = 0;
     const strong = [...document.querySelectorAll(STRONG_SEL)].filter((el) => !isComment(el));
     const okStrong = strong.filter((el) => {
@@ -187,6 +221,7 @@
   // Nội dung bài viết: ưu tiên khối "message" của Facebook, sau đó các đoạn văn bản dir="auto".
   function postMessage(el) {
     if (TH) return postMessageThreads(el);
+    if (reelCards.has(el)) return reelCaption(el);
     // Bài chia sẻ lại: có lời của người chia sẻ + nội dung bài gốc lồng bên trong -> đọc CẢ HAI.
     const msgs = [...el.querySelectorAll(MSG_SEL)].filter((m) => !inCommentOf(m, el) && !(m.parentElement && m.parentElement.closest(MSG_SEL)));
     if (msgs.length) {
@@ -288,6 +323,7 @@
     return id;
   }
   function computeId(el) {
+    if (reelCards.has(el)) { const a = el.querySelector('a[href*="/reel/"]'); const p = a && reelPath(a.getAttribute("href")); if (p) return p; }
     if (TH) {
       // Link thời gian của bài: /@tên/post/MÃ (bỏ phần /media, ?xmt=...)
       const links = [...el.querySelectorAll('a[href*="/post/"]')];
@@ -581,6 +617,7 @@
   async function sendOne(id) {
     const m = matches.get(id);
     if (!m || m.done) return false;
+    if (reelCards.has(m.el)) return "reel"; // reel: mở trang reel để bình luận (xem runBatch)
     if (!document.contains(m.el)) { setStatus("Bài viết đã bị cuộn mất khỏi trang, bỏ qua."); m.done = true; return false; }
 
     // Bài này đã bình luận (kể cả ở lần trước)? -> bỏ qua.
@@ -778,9 +815,77 @@
     for (let j = 1; j <= kws.length; j++) {
       const k = kws[(i + j + kws.length) % kws.length];
       if (k && !searched.includes(norm(k)) && norm(k) !== norm(cur))
-        return { kw: k, url: searchUrlFor(SITE, k, settings.sortRecent && settings.sortBy !== "engagement", settings.quoteSearch) };
+        return { kw: k, url: searchUrlFor(SITE, k, settings.sortRecent && settings.sortBy !== "engagement", settings.quoteSearch, reelsSearch() ? "reels" : "posts") };
     }
     return null;
+  }
+
+  // Ô bình luận trên trang reel (khung bình luận bên cạnh video). Không bao giờ là ô nhắn tin.
+  const CHAT_AREA = '[aria-label*="Messenger"], [aria-label*="chat" i], [aria-label*="tin nhắn" i], [aria-label*="nhắn tin" i], [data-pagelet*="Chat"]';
+  const inView = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
+  function findReelBox() {
+    return [...document.querySelectorAll(BOX_SEL)].find((b) => {
+      const l = ((b.getAttribute("aria-label") || "") + " " + (b.getAttribute("aria-placeholder") || "")).toLowerCase();
+      return /bình luận|comment|trả lời|reply/.test(l) && !b.closest(CHAT_AREA) && !b.closest("#fca-panel") && inView(b);
+    }) || null;
+  }
+  function reelCommentButton() {
+    const btns = [...document.querySelectorAll('[role="button"][aria-label], div[aria-label][tabindex]')].filter((b) =>
+      /^(bình luận|comment|comments|xem bình luận)$/i.test((b.getAttribute("aria-label") || "").trim()) && !b.closest(CHAT_AREA) && inView(b));
+    // reel đang xem: nút gần giữa màn hình nhất
+    btns.sort((a, b) => Math.abs(a.getBoundingClientRect().top - innerHeight / 2) - Math.abs(b.getBoundingClientRect().top - innerHeight / 2));
+    return btns[0] || null;
+  }
+  async function commentOnReelPage(r) {
+    const reel = r.reel;
+    setStatus("Đang bình luận reel…");
+    await sleep(3000); // chờ trang reel tải
+    const finish = async (ok, status, msg) => {
+      const st = await getState();
+      st.commentedIds = [...st.commentedIds.filter((k) => !reel.keys.includes(k)).slice(-2999), ...reel.keys]; // đã thử: không thử lại
+      if (ok) {
+        st.lastCommentAt = Date.now(); st.countToday += 1;
+        if (status === "pending") st.pendingToday = (st.pendingToday || 0) + 1;
+        if (status === "hidden") st.hiddenToday = (st.hiddenToday || 0) + 1;
+        st.batchRemaining = Math.max(0, (st.batchRemaining || 0) - 1);
+        if (!st.batchRemaining) st.lastBatchAt = Date.now();
+      }
+      await saveState(st);
+      const hiddenStreak = status === "hidden" ? (r.hiddenStreak || 0) + 1 : 0;
+      const more = st.batchRemaining > 0 && hiddenStreak < 2 && st.countToday < settings.maxPerDay;
+      setStatus(msg + (more ? " Quay lại trang kết quả để chạy tiếp…" : " Quay lại trang kết quả."));
+      await sleep(4000); // ở lại reel một chút cho bạn thấy
+      try {
+        sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched: r.searched, hiddenStreak,
+          shortUntil: status === "pending" ? Date.now() + PENDING_SKIP_S * 1000 : 0, stopped: !more,
+          note: hiddenStreak >= 2 ? "2 bình luận liên tiếp bị ẩn / không đăng được — dừng để an toàn." : msg }));
+      } catch (_) {}
+      location.assign(reel.returnUrl);
+    };
+    if (!(await acquireLock())) return finish(false, "failed", "Một tab Facebook khác đang chạy — bỏ qua reel này.");
+    try {
+      let box = findReelBox();
+      if (!box) { const b = reelCommentButton(); if (b) b.click(); box = await waitFor(findReelBox, 6000); }
+      if (!box) return await finish(false, "failed", "Không tìm thấy ô bình luận của reel — bỏ qua.");
+      const text = spin(settings.templates[Math.floor(Math.random() * settings.templates.length)]);
+      box.focus({ preventScroll: true });
+      await sleep(rand(300, 700));
+      document.execCommand("selectAll", false, null);
+      document.execCommand("insertText", false, text);
+      setStatus("Đã điền, đang gửi…");
+      await sleep(rand(1200, 2500));
+      const before = box.innerText.trim();
+      const watch = watchCommentStatus(box.closest('[role="dialog"], [role="complementary"]') || document.body, null, text);
+      pressEnter(box);
+      await sleep(1200);
+      if (document.contains(box) && box.innerText.trim() === before && before) { clickSubmitNear(box); await sleep(1200); }
+      const sent = !document.contains(box) || box.innerText.trim() === "";
+      if (sent) await waitFor(() => watch.status(), 10000);
+      watch.stop();
+      const status = sent ? (watch.status() || "ok") : "failed";
+      return await finish(sent, status, !sent ? "Đã điền nhưng có vẻ chưa gửi được reel này."
+        : status === "pending" ? "Đã gửi, bình luận reel đang CHỜ DUYỆT." : status === "hidden" ? "Đã gửi nhưng bình luận reel BỊ ẨN." : `Đã bình luận reel: "${text.slice(0, 50)}"`);
+    } finally { await releaseLock(); }
   }
 
   const PENDING_SKIP_S = 60; // bình luận chờ duyệt: sau 60 giây chuyển sang bài tiếp, không chờ hết thời gian giãn cách
@@ -793,8 +898,9 @@
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
-    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find", shortUntil: 0, hiddenStreak: 0, next: null };
+    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find", shortUntil: 0, hiddenStreak: 0, next: null, reel: null };
     const searched = resumeCtx ? resumeCtx.searched : (urlQuery() ? [norm(urlQuery())] : []);
+    if (resumeCtx) { batch.shortUntil = resumeCtx.shortUntil || 0; batch.hiddenStreak = resumeCtx.hiddenStreak || 0; }
     resumeCtx = null;
     sending = true; render();
     try {
@@ -837,6 +943,12 @@
         await refreshLock();
         const r = await sendOne(id);
         if (r === "abort") { batch.stop = true; batch.reason = statusEl ? statusEl.textContent : ""; break; }
+        if (r === "reel") {
+          const a = m.el.querySelector('a[href*="/reel/"]');
+          batch.reel = { id, keys: m.keys || [id], url: new URL(a.getAttribute("href"), location.href).href };
+          m.done = true;
+          break;
+        }
         if (r === true) {
           batch.done += 1;
           batch.hiddenStreak = m.status === "hidden" ? batch.hiddenStreak + 1 : 0;
@@ -857,7 +969,16 @@
       setStatus(`${batch.stop ? "Đã dừng" : "Xong"}: đã bình luận ${batch.done}/${total} bài.` + (batch.reason ? " — " + batch.reason : "") + tail);
     } finally {
       const nx = batch && !batch.stop ? batch.next : null;
+      const reel = batch && !batch.stop ? batch.reel : null;
+      const carry = batch ? { shortUntil: batch.shortUntil, hiddenStreak: batch.hiddenStreak } : {};
       batch = null; sending = false; await releaseLock(); render();
+      if (reel) {
+        // Mở reel, bình luận ở đó, rồi quay lại trang kết quả và chạy tiếp (cùng một lần chạy).
+        try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched, ...carry, reel: { ...reel, returnUrl: location.href } })); } catch (_) {}
+        setStatus("Mở reel để bình luận…");
+        setTimeout(() => location.assign(reel.url), 800);
+        return;
+      }
       if (nx) {
         // Chuyển trang tìm kiếm rồi tự chạy tiếp phần còn lại của lần chạy này.
         try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched: [...searched, norm(nx.kw)] })); } catch (_) {}
@@ -914,7 +1035,8 @@
         <div class="fca-info"></div>
         <div class="fca-kwrow">
           <input class="fca-kw-input" placeholder="Từ khoá khớp, cách nhau dấu phẩy" title="Bài chứa chính xác một trong các từ khoá này sẽ được bình luận. Enter để lưu.">
-          <button class="fca-kw-search" title="Mở mỗi từ khoá một tab tìm kiếm (bài viết gần đây)">🔎 Tìm tất cả</button>
+          ${TH ? "" : `<select class="fca-stype" title="Tìm bài viết hay Reels"><option value="posts">📝 Bài viết</option><option value="reels">🎬 Reels</option></select>`}
+          <button class="fca-kw-search" title="Mở mỗi từ khoá một tab tìm kiếm">🔎 Tìm tất cả</button>
         </div>
         <div class="fca-kwrow">
           <input class="fca-exact-input" placeholder="Bắt buộc chứa chính xác (để trống = dùng ô trên)" title="Bài phải chứa NGUYÊN VĂN một trong các cụm này (cách nhau dấu phẩy) mới được bình luận. Enter để lưu.">
@@ -990,11 +1112,16 @@
       inp.addEventListener("keypress", (e) => e.stopPropagation());
       inp.addEventListener("blur", save);
     }
+    const stSel = panel.querySelector(".fca-stype");
+    if (stSel) {
+      stSel.value = settings.searchType || "posts";
+      stSel.onchange = () => { settings.searchType = stSel.value; saveSettings({ searchType: stSel.value }); };
+    }
     panel.querySelector(".fca-kw-search").onclick = async () => {
       await saveKw();
       const kws = settings.keywords.length ? settings.keywords : parseKeywords(kwIn.value);
       if (!kws.length) return setStatus("Nhập ít nhất một từ khoá.");
-      chrome.runtime.sendMessage({ type: "fca-search", site: SITE, quote: settings.quoteSearch, keywords: kws, recent: settings.sortRecent && settings.sortBy !== "engagement" }, (r) => {
+      chrome.runtime.sendMessage({ type: "fca-search", site: SITE, searchType: settings.searchType, quote: settings.quoteSearch, keywords: kws, recent: settings.sortRecent && settings.sortBy !== "engagement" }, (r) => {
         void chrome.runtime.lastError;
         setStatus(r ? `Đã mở ${r.opened} tab tìm kiếm.` + (kws.length > 10 ? " (tối đa 10)" : "") : "Không mở được tab — hãy tải lại plugin.");
       });
@@ -1029,6 +1156,8 @@
 
   function fillTemplates() {
     fillKeywords();
+    const ss = panel && panel.querySelector(".fca-stype");
+    if (ss) ss.value = settings.searchType || "posts";
     const cur = tplSel.value;
     tplSel.innerHTML = `<option value="-1">🎲 Mẫu ngẫu nhiên</option>` +
       settings.templates.map((t, i) => `<option value="${i}"></option>`).join("");
@@ -1324,8 +1453,13 @@
     // Lần chạy vừa chuyển sang trang tìm từ khoá mới (cùng tab, trong 2 phút) -> chạy tiếp.
     let r = null;
     try { r = JSON.parse(sessionStorage.getItem(RESUME_KEY) || "null"); sessionStorage.removeItem(RESUME_KEY); } catch (_) {}
-    if (r && Date.now() - r.at < 120000 && settings.enabled && Array.isArray(r.searched)) {
-      resumeCtx = { searched: r.searched };
+    if (r && Date.now() - r.at < 120000 && settings.enabled && r.reel && onReelPage()) {
+      commentOnReelPage(r);
+    } else if (r && Date.now() - r.at < 120000 && r.stopped) {
+      setStatus((r.note || "") + " Kết thúc lần chạy.");
+    } else if (r && Date.now() - r.at < 120000 && settings.enabled && Array.isArray(r.searched)) {
+      resumeCtx = { searched: r.searched, shortUntil: r.shortUntil, hiddenStreak: r.hiddenStreak };
+      if (r.note) setStatus(r.note);
       setStatus(`Tiếp tục lần chạy với từ khoá "${urlQuery() || ""}"…`);
       setTimeout(() => { if (!batch) runBatch(); }, 4000);
     }

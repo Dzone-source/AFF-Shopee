@@ -8,11 +8,12 @@
   s.keywords.forEach((k) => { const o = document.createElement("option"); o.textContent = k; $("kw").appendChild(o); });
   $("searchAll").onclick = () => {
     if (!s.keywords.length) return;
-    chrome.runtime.sendMessage({ type: "fca-search", site: $("site").value, quote: s.quoteSearch, keywords: s.keywords, recent: s.sortRecent && s.sortBy !== "engagement" }, () => void chrome.runtime.lastError);
+    const site = $("site").value;
+    chrome.runtime.sendMessage({ type: "fca-search", site: site === "reels" ? "facebook" : site, searchType: site === "reels" ? "reels" : "posts", quote: s.quoteSearch, keywords: s.keywords, recent: s.sortRecent && s.sortBy !== "engagement" }, () => void chrome.runtime.lastError);
   };
   $("search").onclick = () => {
     const q = $("kw").value;
-    if (q) chrome.tabs.create({ url: searchUrlFor($("site").value, q, s.sortRecent && s.sortBy !== "engagement", s.quoteSearch) });
+    if (q) chrome.tabs.create({ url: searchUrlFor($("site").value === "reels" ? "facebook" : $("site").value, q, s.sortRecent && s.sortBy !== "engagement", s.quoteSearch, $("site").value === "reels" ? "reels" : "posts") });
   };
   const left = cooldownLeft(s, st);
   $("stats").textContent = `Hôm nay — Facebook: ${st.countToday}/${s.maxPerDay}, Threads: ${stTh.countToday}/${s.maxPerDay} bình luận. ` +
@@ -21,6 +22,7 @@
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const isFb = tab && /^https:\/\/([a-z0-9-]+\.)*(facebook\.com|threads\.com|threads\.net)\//.test(tab.url || "");
   if (tab && /threads\.(com|net)/.test(tab.url || "")) $("site").value = "threads";
+  else if (s.searchType === "reels") $("site").value = "reels";
   const ping = () => new Promise((r) => chrome.tabs.sendMessage(tab.id, { type: "fca-ping" }, (res) => { void chrome.runtime.lastError; r(!!(res && res.ok)); }));
   async function diag() {
     if (!isFb) { $("diag").textContent = "⚠️ Tab hiện tại không phải Facebook / Threads. Hãy mở facebook.com hoặc threads.com rồi bấm lại biểu tượng plugin."; $("show").disabled = true; return; }

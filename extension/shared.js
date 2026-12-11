@@ -19,6 +19,7 @@ var DEFAULT_SETTINGS = {
   minReactions: 0,         // lọc: tối thiểu lượt cảm xúc (0 = không lọc)
   minComments: 0,          // lọc: tối thiểu bình luận
   minShares: 0,            // lọc: tối thiểu lượt chia sẻ
+  searchType: "posts",     // Facebook: tìm "posts" (bài viết) hay "reels"
   quoteSearch: false,      // tìm cụm từ trong ngoặc kép ("mất xe") để kết quả tìm kiếm sát hơn
   autoNextKeyword: true,   // hết bài khớp ở từ khoá này -> tự mở tìm kiếm từ khoá tiếp theo (trong cùng lần chạy)
   sortRecent: true         // tự chuyển sang "Bài viết gần đây" (tìm kiếm) / "Mới nhất" (nhóm)
@@ -35,9 +36,14 @@ function searchPostsUrl(q, recent) {
 function threadsSearchUrl(q, recent) {
   return "https://www.threads.com/search?q=" + encodeURIComponent(q) + "&serp_type=default" + (recent ? "&filter=recent" : "");
 }
-function searchUrlFor(site, q, recent, quote) {
+// Tìm Reels trên Facebook (trang kết quả là lưới các reel).
+function searchReelsUrl(q) {
+  return "https://www.facebook.com/search/reels/?q=" + encodeURIComponent(q);
+}
+function searchUrlFor(site, q, recent, quote, type) {
   if (quote && q && !/^".*"$/.test(q)) q = '"' + q + '"';
-  return site === "threads" ? threadsSearchUrl(q, recent) : searchPostsUrl(q, recent);
+  if (site === "threads") return threadsSearchUrl(q, recent);
+  return type === "reels" ? searchReelsUrl(q) : searchPostsUrl(q, recent);
 }
 
 // batchRemaining: số bài còn lại của đợt dừng giữa chừng (được chạy tiếp ngay, không phải chờ nghỉ).
