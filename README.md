@@ -6,7 +6,7 @@ mỗi lần bấm, tiện ích bình luận tối đa "bài/lần" bài (≤ 20)
 ## Facebook Reels
 - Ô chọn **📝 Bài viết / 🎬 Reels** cạnh nút **🔎 Tìm tất cả** (popup: chọn **FB Reels**): chọn Reels thì mở
   trang tìm kiếm **Video** của Facebook cho mỗi từ khoá (reel nằm trong kết quả video; bản web không có
-  trang tìm riêng cho Reels). Chỉ các kết quả là reel được bình luận, video thường bị bỏ qua.
+  trang tìm riêng cho Reels). Cả **reel** lẫn **video thường** (watch / videos) khớp từ khoá đều được bình luận.
 - Trên trang kết quả, danh sách lấy chú thích của từng reel để khớp từ khoá (bỏ số lượt xem, thời lượng).
 - Bấm **▶ Chạy**: chờ tới lượt → **mở reel** → bấm Bình luận → điền mẫu + Enter → ở lại vài giây →
   **quay lại trang kết quả** → reel tiếp theo. Cùng khoảng cách 5 phút, số bài/lần, giới hạn ngày như bài viết;

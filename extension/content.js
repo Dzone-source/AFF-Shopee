@@ -65,22 +65,35 @@
   const STRONG_SEL = 'div[aria-posinset], div[data-pagelet^="FeedUnit"], div[role="article"]';
   // ---------- Facebook Reels ----------
   const reelsSearch = () => !TH && /^\/search\/(reels|videos)\/?/.test(location.pathname); // trang kết quả tìm Video / Reels
-  const onReelPage = () => !TH && /^\/reel\//.test(location.pathname);           // trang xem một reel
+  // Trang xem một reel / video: /reel/…, /watch/?v=…, /<trang>/videos/…
+  const onReelPage = () => !TH && (/^\/reel\//.test(location.pathname) || /^\/watch\/?$/.test(location.pathname) && new URLSearchParams(location.search).get("v") || /\/videos\/(?:[^/]+\/)?\d{6,}/.test(location.pathname));
   const reelCards = new WeakSet();
-  const reelPath = (href) => { try { const mm = new URL(href, location.href).pathname.match(/\/reel\/[^/?#]+/); return mm ? mm[0] : null; } catch (_) { return null; } };
+  // Mã của reel / video trong link: "/reel/123" hoặc "/video/123" (watch?v=123, /trang/videos/123).
+  const MEDIA_SEL = 'a[href*="/reel/"], a[href*="/watch/?v="], a[href*="/watch?v="], a[href*="/videos/"]';
+  const reelPath = (href) => {
+    try {
+      const u = new URL(href, location.href);
+      let mm = u.pathname.match(/\/reel\/([^/?#]+)/); if (mm) return "/reel/" + mm[1];
+      if (/^\/watch\/?$/.test(u.pathname) && u.searchParams.get("v")) return "/video/" + u.searchParams.get("v");
+      mm = u.pathname.match(/\/videos\/(?:[^/]+\/)?(\d{6,})/); if (mm) return "/video/" + mm[1];
+    } catch (_) {}
+    return null;
+  };
+  const mediaUrl = (id) => id.startsWith("/video/") ? "https://www.facebook.com/watch/?v=" + id.slice(7) : "https://www.facebook.com" + id + "/";
+  const mediaLink = (card) => [...card.querySelectorAll(MEDIA_SEL)].find((x) => reelPath(x.getAttribute("href")));
   // Mỗi ô reel trong lưới kết quả: khung lớn nhất chỉ chứa link của đúng một reel (ảnh + chú thích).
   function findReelCards() {
     scanStats.outside = 0;
     const main = document.querySelector('[role="main"]') || document.body;
     const byId = new Map();
-    for (const a of main.querySelectorAll('a[href*="/reel/"]')) {
+    for (const a of main.querySelectorAll(MEDIA_SEL)) {
       if (a.closest("#fca-panel")) continue;
       const id = reelPath(a.getAttribute("href"));
       if (!id || byId.has(id)) continue;
       let card = a;
-      for (let i = 0; i < 6 && card.parentElement && card.parentElement !== main; i++) {
+      for (let i = 0; i < 9 && card.parentElement && card.parentElement !== main; i++) {
         const p = card.parentElement;
-        const ids = new Set([...p.querySelectorAll('a[href*="/reel/"]')].map((x) => reelPath(x.getAttribute("href"))));
+        const ids = new Set([...p.querySelectorAll(MEDIA_SEL)].map((x) => reelPath(x.getAttribute("href"))).filter(Boolean));
         if (ids.size > 1) break;
         card = p;
       }
@@ -323,7 +336,7 @@
     return id;
   }
   function computeId(el) {
-    if (reelCards.has(el)) { const a = el.querySelector('a[href*="/reel/"]'); const p = a && reelPath(a.getAttribute("href")); if (p) return p; }
+    if (reelCards.has(el)) { const a = mediaLink(el); const p = a && reelPath(a.getAttribute("href")); if (p) return p; }
     if (TH) {
       // Link thời gian của bài: /@tên/post/MÃ (bỏ phần /media, ?xmt=...)
       const links = [...el.querySelectorAll('a[href*="/post/"]')];
@@ -824,10 +837,14 @@
   const CHAT_AREA = '[aria-label*="Messenger"], [aria-label*="chat" i], [aria-label*="tin nhắn" i], [aria-label*="nhắn tin" i], [data-pagelet*="Chat"]';
   const inView = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
   function findReelBox() {
-    return [...document.querySelectorAll(BOX_SEL)].find((b) => {
+    const ok = [...document.querySelectorAll(BOX_SEL)].filter((b) => {
       const l = ((b.getAttribute("aria-label") || "") + " " + (b.getAttribute("aria-placeholder") || "")).toLowerCase();
-      return /bình luận|comment|trả lời|reply/.test(l) && !b.closest(CHAT_AREA) && !b.closest("#fca-panel") && inView(b);
-    }) || null;
+      const r = b.getBoundingClientRect();
+      return /bình luận|comment|trả lời|reply/.test(l) && !b.closest(CHAT_AREA) && !b.closest("#fca-panel") && r.width > 0 && r.height > 0;
+    });
+    const box = ok.find(inView) || ok[0] || null;
+    if (box && !inView(box)) box.scrollIntoView({ block: "center" });
+    return box;
   }
   function reelCommentButton() {
     const btns = [...document.querySelectorAll('[role="button"][aria-label], div[aria-label][tabindex]')].filter((b) =>
@@ -838,7 +855,7 @@
   }
   async function commentOnReelPage(r) {
     const reel = r.reel;
-    setStatus("Đang bình luận reel…");
+    setStatus("Đang bình luận reel / video…");
     await sleep(3000); // chờ trang reel tải
     const finish = async (ok, status, msg) => {
       const st = await getState();
@@ -903,7 +920,7 @@
   // Mở reel bằng cách BẤM vào nó trên trang kết quả (như người dùng), bình luận, rồi quay lại.
   // Trả về true / false như sendOne, hoặc "nav" nếu trang đã được tải lại (lần chạy tiếp tục ở trang mới).
   async function openAndCommentReel(id, m, searched, total) {
-    const a = m.el.querySelector('a[href*="/reel/"]');
+    const a = mediaLink(m.el);
     const returnUrl = location.href;
     const keys = (m.keys || [id]).filter((k) => !k.startsWith("a:|")); // reel: nhớ theo mã reel (không có tên người đăng)
     m.done = true;
@@ -911,19 +928,19 @@
     const st = await getState();
     st.batchRemaining = total - batch.done; await saveState(st);
     try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched, shortUntil: batch.shortUntil, hiddenStreak: batch.hiddenStreak,
-      reel: { id, keys, url: "https://www.facebook.com" + id + "/", returnUrl } })); } catch (_) {}
-    setStatus("Mở reel để bình luận…");
+      reel: { id, keys, url: mediaUrl(id), returnUrl } })); } catch (_) {}
+    setStatus("Mở reel / video để bình luận…");
     await releaseLock(); // trang có thể tải lại: nhả khoá để trang mới nhận
     a.click();
     const opened = await waitFor(() => onReelPage() || null, 8000);
     if (!opened) {
       // Bấm không mở được: mở thẳng địa chỉ gọn của reel (bỏ tham số theo dõi).
-      location.assign("https://www.facebook.com" + id + "/");
+      location.assign(mediaUrl(id));
       return "nav";
     }
     try { sessionStorage.removeItem(RESUME_KEY); } catch (_) {}
     if (!(await acquireLock())) return "nav";
-    setStatus("Đang bình luận reel…");
+    setStatus("Đang bình luận reel / video…");
     await sleep(2500);
     const res = await reelCommentCore();
     m.status = res.sent ? res.status : "failed";
