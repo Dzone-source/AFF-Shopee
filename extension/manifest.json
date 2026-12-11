@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "FB & Threads Comment Assistant",
-  "version": "1.21.1",
+  "version": "1.21.2",
   "description": "Tìm bài viết Facebook / Threads theo từ khoá và bình luận từ mẫu. Mỗi lần chạy do người dùng bấm, có giới hạn mỗi ngày.",
   "permissions": [
     "storage",

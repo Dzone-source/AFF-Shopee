@@ -624,18 +624,24 @@
       stop: () => obs.disconnect()
     };
   }
-  const STATUS_LABEL = { pending: "⏳ đang chờ duyệt", hidden: "🚫 bị ẩn / không đăng được", ok: "✓ đã bình luận" };
+  // Bài không bình luận được: ghi lý do để hiện trong danh sách.
+  function skipPost(m, why) {
+    m.done = true; m.status = "skip"; m.why = why;
+    setStatus("Bỏ qua bài: " + why + ".");
+    return false;
+  }
+  const STATUS_LABEL = { before: "↩ đã bình luận trước đó", failed: "⚠ chưa gửi được", pending: "⏳ đang chờ duyệt", hidden: "🚫 bị ẩn / không đăng được", ok: "✓ đã bình luận" };
 
   // Gửi một bình luận vào bài `id`. Trả về true nếu gửi được, false nếu bỏ qua, "abort" nếu phải dừng cả đợt.
   async function sendOne(id) {
     const m = matches.get(id);
     if (!m || m.done) return false;
     if (reelCards.has(m.el)) return "reel"; // reel: mở trang reel để bình luận (xem runBatch)
-    if (!document.contains(m.el)) { setStatus("Bài viết đã bị cuộn mất khỏi trang, bỏ qua."); m.done = true; return false; }
+    if (!document.contains(m.el)) return skipPost(m, "bài đã bị cuộn mất khỏi trang");
 
     // Bài này đã bình luận (kể cả ở lần trước)? -> bỏ qua.
     const st0 = await getState();
-    if (alreadyCommented(st0, m.keys || [id])) { m.done = true; return false; }
+    if (alreadyCommented(st0, m.keys || [id])) { m.done = true; m.status = "before"; return false; }
 
     // Đóng mọi hộp thoại bài viết còn mở từ bài trước, để không gửi nhầm vào bài cũ.
     if (!(await closePostDialogs())) { setStatus("Không đóng được cửa sổ bài viết đang mở. Dừng để tránh bình luận nhầm."); return "abort"; }
@@ -647,14 +653,14 @@
 
     const message = postMessage(m.el);
     const { box, dialog, mismatch } = await findBoxFor(m.el, message);
-    if (mismatch) { await closePostDialogs(); setStatus("Cửa sổ mở ra không khớp với bài này, bỏ qua."); m.done = true; return false; }
-    if (!box) { await closePostDialogs(); setStatus("Không tìm thấy ô bình luận của bài này, bỏ qua."); m.done = true; return false; }
+    if (mismatch) { await closePostDialogs(); return skipPost(m, "cửa sổ bài viết mở ra không khớp với bài này"); }
+    if (!box) { await closePostDialogs(); return skipPost(m, "không tìm thấy ô bình luận (bài tắt bình luận, hoặc phải mở bài mới bình luận được)"); }
     if (usedBoxes.has(box)) {
       // Ô này đã được gửi rồi -> đây là bài vừa bình luận (trùng). Bỏ qua, ghi nhớ, đi tiếp.
       await closePostDialogs(); m.done = true;
       const st = await getState(); const keys = (m.keys || [id]).filter((k) => k !== "t:");
       st.commentedIds = [...st.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; await saveState(st);
-      setStatus("Bỏ qua bài đã bình luận (trùng)."); return false;
+      m.status = "before"; setStatus("Bỏ qua bài đã bình luận (trùng)."); return false;
     }
 
     const pick = tplSel && +tplSel.value >= 0 && settings.templates[+tplSel.value];
@@ -705,7 +711,7 @@
     if (dialog) { await sleep(rand(800, 1500)); await closePostDialogs(); }
     await scrollToPost(m.el, 3000); // sau khi gửi (và đóng cửa sổ bài), kéo trang về lại đúng bài đó
     if (!dialog) keepVisible(box);
-    if (!sent) { setStatus("Đã điền nhưng có vẻ chưa gửi được, bỏ qua bài này."); return false; }
+    if (!sent) return skipPost(m, "đã điền nhưng Facebook không nhận lệnh gửi");
     setStatus(m.status === "pending" ? `Đã gửi nhưng bình luận đang CHỜ DUYỆT — bỏ qua bài này, chuyển bài khác sau ${PENDING_SKIP_S}s.`
       : m.status === "hidden" ? "Đã gửi nhưng bình luận BỊ ẨN / không đăng được."
       : `Đã gửi: "${text.slice(0, 60)}"`);
@@ -943,7 +949,7 @@
     setStatus("Đang bình luận reel / video…");
     await sleep(2500);
     const res = await reelCommentCore();
-    m.status = res.sent ? res.status : "failed";
+    m.status = res.sent ? res.status : "skip"; if (!res.sent) m.why = res.msg.replace(/ — bỏ qua\.?$/, "");
     const s2 = await getState();
     s2.commentedIds = [...s2.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; // đã thử: không thử lại
     if (res.sent) {
@@ -1353,7 +1359,7 @@
       row.querySelector(".fca-snip").textContent = `[${m.kw}] ${m.snippet}`;
       const et = engText(m.eng);
       if (et) { const eb = document.createElement("div"); eb.className = "fca-eng"; eb.textContent = et; row.querySelector(".fca-snip").after(eb); }
-      row.querySelector(".fca-state").textContent = m.done ? (STATUS_LABEL[m.status] || "✓ đã bình luận") : m.el === currentEl && batch ? "◀ bài đang chọn" : "";
+      row.querySelector(".fca-state").textContent = m.done ? (m.status === "skip" ? "⚠ không bình luận: " + (m.why || "") : STATUS_LABEL[m.status] || "✓ đã bình luận") : m.el === currentEl && batch ? "◀ bài đang chọn" : "";
       row.querySelector(".fca-go").onclick = () => { markCurrent(m.el); scrollToPost(m.el); };
       listEl.appendChild(row);
     }
