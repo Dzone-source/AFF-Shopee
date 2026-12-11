@@ -11,6 +11,8 @@ mỗi lần bấm, tiện ích bình luận tối đa "bài/lần" bài (≤ 20)
   **quay lại trang kết quả** → reel tiếp theo. Cùng khoảng cách 5 phút, số bài/lần, giới hạn ngày như bài viết;
   reel đã bình luận không bình luận lại. Hết reel khớp thì tự chuyển từ khoá tiếp theo (như bài viết).
 - Không bao giờ điền vào ô chat Messenger trên trang reel.
+- Reel được mở bằng cách **bấm vào reel** trên trang kết quả (như người dùng). Reel báo
+  "Bạn hiện không xem được nội dung này" (bị giới hạn người xem / đã xoá) thì bỏ qua, không tính, chuyển reel kế.
 
 ## Threads
 Chạy trên **threads.com** (và threads.net) giống hệt Facebook: cùng cửa sổ nổi (tiêu đề ghi "· Threads"),

@@ -864,28 +864,91 @@
     };
     if (!(await acquireLock())) return finish(false, "failed", "Một tab Facebook khác đang chạy — bỏ qua reel này.");
     try {
-      let box = findReelBox();
-      if (!box) { const b = reelCommentButton(); if (b) b.click(); box = await waitFor(findReelBox, 6000); }
-      if (!box) return await finish(false, "failed", "Không tìm thấy ô bình luận của reel — bỏ qua.");
-      const text = spin(settings.templates[Math.floor(Math.random() * settings.templates.length)]);
-      box.focus({ preventScroll: true });
-      await sleep(rand(300, 700));
-      document.execCommand("selectAll", false, null);
-      document.execCommand("insertText", false, text);
-      setStatus("Đã điền, đang gửi…");
-      await sleep(rand(1200, 2500));
-      const before = box.innerText.trim();
-      const watch = watchCommentStatus(box.closest('[role="dialog"], [role="complementary"]') || document.body, null, text);
-      pressEnter(box);
-      await sleep(1200);
-      if (document.contains(box) && box.innerText.trim() === before && before) { clickSubmitNear(box); await sleep(1200); }
-      const sent = !document.contains(box) || box.innerText.trim() === "";
-      if (sent) await waitFor(() => watch.status(), 10000);
-      watch.stop();
-      const status = sent ? (watch.status() || "ok") : "failed";
-      return await finish(sent, status, !sent ? "Đã điền nhưng có vẻ chưa gửi được reel này."
-        : status === "pending" ? "Đã gửi, bình luận reel đang CHỜ DUYỆT." : status === "hidden" ? "Đã gửi nhưng bình luận reel BỊ ẨN." : `Đã bình luận reel: "${text.slice(0, 50)}"`);
+      const res = await reelCommentCore();
+      return await finish(res.sent, res.status, res.msg);
     } finally { await releaseLock(); }
+  }
+
+  // Reel bị chặn xem ("Bạn hiện không xem được nội dung này")?
+  const RE_UNAVAILABLE = /(không xem được nội dung này|nội dung này hiện không (khả dụng|có sẵn)|this content isn'?t available|content isn'?t available right now|you can'?t see this content|liên kết (này )?(có thể )?đã (bị )?hỏng)/i;
+  const reelUnavailable = () => RE_UNAVAILABLE.test(((document.querySelector('[role="main"]') || document.body).innerText || "").slice(0, 3000));
+
+  // Bình luận reel đang mở trên trang. Trả về { sent, status, msg }.
+  async function reelCommentCore() {
+    await waitFor(() => findReelBox() || reelCommentButton() || (reelUnavailable() ? true : null), 8000);
+    if (reelUnavailable()) return { sent: false, status: "failed", msg: "Reel này không xem được (người đăng giới hạn người xem hoặc đã xoá) — bỏ qua." };
+    let box = findReelBox();
+    if (!box) { const b = reelCommentButton(); if (b) b.click(); box = await waitFor(findReelBox, 6000); }
+    if (!box) return { sent: false, status: "failed", msg: "Không tìm thấy ô bình luận của reel — bỏ qua." };
+    const text = spin(settings.templates[Math.floor(Math.random() * settings.templates.length)]);
+    box.focus({ preventScroll: true });
+    await sleep(rand(300, 700));
+    document.execCommand("selectAll", false, null);
+    document.execCommand("insertText", false, text);
+    setStatus("Đã điền, đang gửi…");
+    await sleep(rand(1200, 2500));
+    const before = box.innerText.trim();
+    const watch = watchCommentStatus(box.closest('[role="dialog"], [role="complementary"]') || document.body, null, text);
+    pressEnter(box);
+    await sleep(1200);
+    if (document.contains(box) && box.innerText.trim() === before && before) { clickSubmitNear(box); await sleep(1200); }
+    const sent = !document.contains(box) || box.innerText.trim() === "";
+    if (sent) await waitFor(() => watch.status(), 10000);
+    watch.stop();
+    const status = sent ? (watch.status() || "ok") : "failed";
+    return { sent, status, msg: !sent ? "Đã điền nhưng có vẻ chưa gửi được reel này."
+      : status === "pending" ? "Đã gửi, bình luận reel đang CHỜ DUYỆT." : status === "hidden" ? "Đã gửi nhưng bình luận reel BỊ ẨN." : `Đã bình luận reel: "${text.slice(0, 50)}"` };
+  }
+
+  // Mở reel bằng cách BẤM vào nó trên trang kết quả (như người dùng), bình luận, rồi quay lại.
+  // Trả về true / false như sendOne, hoặc "nav" nếu trang đã được tải lại (lần chạy tiếp tục ở trang mới).
+  async function openAndCommentReel(id, m, searched, total) {
+    const a = m.el.querySelector('a[href*="/reel/"]');
+    const returnUrl = location.href;
+    const keys = (m.keys || [id]).filter((k) => !k.startsWith("a:|")); // reel: nhớ theo mã reel (không có tên người đăng)
+    m.done = true;
+    // Lưu tiến độ + thông tin để tiếp tục nếu Facebook tải lại cả trang khi mở reel.
+    const st = await getState();
+    st.batchRemaining = total - batch.done; await saveState(st);
+    try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched, shortUntil: batch.shortUntil, hiddenStreak: batch.hiddenStreak,
+      reel: { id, keys, url: "https://www.facebook.com" + id + "/", returnUrl } })); } catch (_) {}
+    setStatus("Mở reel để bình luận…");
+    await releaseLock(); // trang có thể tải lại: nhả khoá để trang mới nhận
+    a.click();
+    const opened = await waitFor(() => onReelPage() || null, 8000);
+    if (!opened) {
+      // Bấm không mở được: mở thẳng địa chỉ gọn của reel (bỏ tham số theo dõi).
+      location.assign("https://www.facebook.com" + id + "/");
+      return "nav";
+    }
+    try { sessionStorage.removeItem(RESUME_KEY); } catch (_) {}
+    if (!(await acquireLock())) return "nav";
+    setStatus("Đang bình luận reel…");
+    await sleep(2500);
+    const res = await reelCommentCore();
+    m.status = res.sent ? res.status : "failed";
+    const s2 = await getState();
+    s2.commentedIds = [...s2.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; // đã thử: không thử lại
+    if (res.sent) {
+      s2.lastCommentAt = Date.now(); s2.countToday += 1;
+      if (res.status === "pending") s2.pendingToday = (s2.pendingToday || 0) + 1;
+      if (res.status === "hidden") s2.hiddenToday = (s2.hiddenToday || 0) + 1;
+    }
+    await saveState(s2);
+    setStatus(res.msg + " Quay lại trang kết quả…");
+    await sleep(res.sent ? 4000 : 1500);
+    history.back();
+    const back = await waitFor(() => reelsSearch() || null, 8000);
+    if (!back) {
+      try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched, hiddenStreak: batch.hiddenStreak + (res.status === "hidden" ? 1 : 0),
+        shortUntil: res.status === "pending" ? Date.now() + PENDING_SKIP_S * 1000 : 0 })); } catch (_) {}
+      const s3 = await getState(); s3.batchRemaining = total - batch.done - (res.sent ? 1 : 0); await saveState(s3);
+      location.assign(returnUrl);
+      return "nav";
+    }
+    await sleep(2500); // chờ lưới kết quả hiện lại
+    scan();
+    return res.sent;
   }
 
   const PENDING_SKIP_S = 60; // bình luận chờ duyệt: sau 60 giây chuyển sang bài tiếp, không chờ hết thời gian giãn cách
@@ -898,7 +961,7 @@
     const st0 = await getState();
     const resume = st0.batchRemaining > 0;
     const total = resume ? Math.min(st0.batchRemaining, settings.batchSize) : Math.max(1, settings.batchSize);
-    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find", shortUntil: 0, hiddenStreak: 0, next: null, reel: null };
+    batch = { done: 0, total, nextAt: 0, stop: false, phase: "find", shortUntil: 0, hiddenStreak: 0, next: null };
     const searched = resumeCtx ? resumeCtx.searched : (urlQuery() ? [norm(urlQuery())] : []);
     if (resumeCtx) { batch.shortUntil = resumeCtx.shortUntil || 0; batch.hiddenStreak = resumeCtx.hiddenStreak || 0; }
     resumeCtx = null;
@@ -941,13 +1004,12 @@
         // 3) Bình luận.
         batch.phase = "send"; render();
         await refreshLock();
-        const r = await sendOne(id);
+        let r = await sendOne(id);
         if (r === "abort") { batch.stop = true; batch.reason = statusEl ? statusEl.textContent : ""; break; }
         if (r === "reel") {
-          const a = m.el.querySelector('a[href*="/reel/"]');
-          batch.reel = { id, keys: m.keys || [id], url: new URL(a.getAttribute("href"), location.href).href };
-          m.done = true;
-          break;
+          const rr = await openAndCommentReel(id, m, searched, total);
+          if (rr === "nav") { batch.navigating = true; return; } // trang đã/đang tải lại: lần chạy tiếp tục ở trang mới
+          r = rr;
         }
         if (r === true) {
           batch.done += 1;
@@ -968,17 +1030,9 @@
       const tail = st.batchRemaining > 0 ? ` Bấm ▶ để chạy tiếp ${st.batchRemaining} bài còn lại.` : "";
       setStatus(`${batch.stop ? "Đã dừng" : "Xong"}: đã bình luận ${batch.done}/${total} bài.` + (batch.reason ? " — " + batch.reason : "") + tail);
     } finally {
+      if (batch && batch.navigating) { batch = null; sending = false; return; }
       const nx = batch && !batch.stop ? batch.next : null;
-      const reel = batch && !batch.stop ? batch.reel : null;
-      const carry = batch ? { shortUntil: batch.shortUntil, hiddenStreak: batch.hiddenStreak } : {};
       batch = null; sending = false; await releaseLock(); render();
-      if (reel) {
-        // Mở reel, bình luận ở đó, rồi quay lại trang kết quả và chạy tiếp (cùng một lần chạy).
-        try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched, ...carry, reel: { ...reel, returnUrl: location.href } })); } catch (_) {}
-        setStatus("Mở reel để bình luận…");
-        setTimeout(() => location.assign(reel.url), 800);
-        return;
-      }
       if (nx) {
         // Chuyển trang tìm kiếm rồi tự chạy tiếp phần còn lại của lần chạy này.
         try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ at: Date.now(), searched: [...searched, norm(nx.kw)] })); } catch (_) {}
