@@ -7,6 +7,9 @@ mỗi lần bấm, tiện ích bình luận tối đa "bài/lần" bài (≤ 20)
 - Ô chọn **📝 Bài viết / 🎬 Reels** cạnh nút **🔎 Tìm tất cả** (popup: chọn **FB Reels**): chọn Reels thì mở
   trang tìm kiếm **Video** của Facebook cho mỗi từ khoá (reel nằm trong kết quả video; bản web không có
   trang tìm riêng cho Reels). Cả **reel** lẫn **video thường** (watch / videos) khớp từ khoá đều được bình luận.
+  Mỗi kết quả được nhận theo khung chứa video (kể cả kết quả hiện dạng bài viết đầy đủ); mô tả dùng để khớp
+  từ khoá là phần nội dung (không lẫn tên người đăng / giờ đăng). Kết quả có nút bình luận thì bình luận ngay
+  trong cửa sổ bài viết; không có thì mở trang reel / video để bình luận.
 - Trên trang kết quả, danh sách lấy chú thích của từng reel để khớp từ khoá (bỏ số lượt xem, thời lượng).
 - Bấm **▶ Chạy**: chờ tới lượt → **mở reel** → bấm Bình luận → điền mẫu + Enter → ở lại vài giây →
   **quay lại trang kết quả** → reel tiếp theo. Cùng khoảng cách 5 phút, số bài/lần, giới hạn ngày như bài viết;

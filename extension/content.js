@@ -82,27 +82,41 @@
   const mediaUrl = (id) => id.startsWith("/video/") ? "https://www.facebook.com/watch/?v=" + id.slice(7) : "https://www.facebook.com" + id + "/";
   const mediaLink = (card) => [...card.querySelectorAll(MEDIA_SEL)].find((x) => reelPath(x.getAttribute("href")));
   // Mỗi ô reel trong lưới kết quả: khung lớn nhất chỉ chứa link của đúng một reel (ảnh + chú thích).
+  // Kết quả trên trang tìm Video / Reels. Mỗi kết quả = khung lớn nhất chứa đúng MỘT video
+  // (thẻ <video>, hoặc link reel/video). Facebook thường chỉ điền link thật khi rê chuột, nên không dựa vào link.
   function findReelCards() {
     scanStats.outside = 0;
     const main = document.querySelector('[role="main"]') || document.body;
-    const byId = new Map();
-    for (const a of main.querySelectorAll(MEDIA_SEL)) {
-      if (a.closest("#fca-panel")) continue;
-      const id = reelPath(a.getAttribute("href"));
-      if (!id || byId.has(id)) continue;
-      let card = a;
-      for (let i = 0; i < 9 && card.parentElement && card.parentElement !== main; i++) {
-        const p = card.parentElement;
-        const ids = new Set([...p.querySelectorAll(MEDIA_SEL)].map((x) => reelPath(x.getAttribute("href"))).filter(Boolean));
-        if (ids.size > 1) break;
-        card = p;
+    const items = (p) => {
+      const ids = new Set([...p.querySelectorAll(MEDIA_SEL)].map((x) => reelPath(x.getAttribute("href"))).filter(Boolean));
+      return Math.max(p.querySelectorAll("video").length, ids.size);
+    };
+    const seeds = [...main.querySelectorAll("video"), ...[...main.querySelectorAll(MEDIA_SEL)].filter((x) => reelPath(x.getAttribute("href")))];
+    const found = new Set();
+    for (const n of seeds) {
+      if (n.closest('#fca-panel, [role="dialog"]') || n.closest(CHAT_AREA)) continue;
+      let card = n;
+      for (let i = 0; i < 16 && card.parentElement && card.parentElement !== main; i++) {
+        if (items(card.parentElement) > 1) break;
+        card = card.parentElement;
       }
-      byId.set(id, card);
+      found.add(card);
     }
-    const cards = [...byId.values()];
+    let cards = [...found].filter((c) => ![...found].some((o) => o !== c && o.contains(c)));
+    // Kết quả dạng bài viết đầy đủ (role=article / aria-posinset) -> dùng khung bài viết (bình luận như bài thường).
+    const posts = findPostsFB().filter((pp) => pp !== main && !pp.contains(main));
+    cards = cards.filter((c) => !posts.some((pp) => pp.contains(c) || c.contains(pp)));
     cards.forEach((c) => reelCards.add(c));
-    scanStats.frames = cards.length;
-    return cards;
+    const all = [...posts, ...cards];
+    scanStats.frames = all.length;
+    return all;
+  }
+  // Rê chuột qua các link trong khung để Facebook điền link thật (link thời gian của bài/video).
+  function revealLinks(card) {
+    for (const x of card.querySelectorAll("a")) {
+      x.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      x.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    }
   }
   // Chú thích của reel trong lưới (bỏ số lượt xem, thời lượng).
   function reelCaption(card) {
@@ -167,6 +181,9 @@
   function findPosts() {
     if (TH) return findPostsThreads();
     if (reelsSearch()) return findReelCards();
+    return findPostsFB();
+  }
+  function findPostsFB() {
     scanStats.outside = 0;
     const strong = [...document.querySelectorAll(STRONG_SEL)].filter((el) => !isComment(el));
     const okStrong = strong.filter((el) => {
@@ -234,7 +251,10 @@
   // Nội dung bài viết: ưu tiên khối "message" của Facebook, sau đó các đoạn văn bản dir="auto".
   function postMessage(el) {
     if (TH) return postMessageThreads(el);
-    if (reelCards.has(el)) return reelCaption(el);
+    if (reelCards.has(el)) { const t = postMessageFB(el, true); if (t) return t; return reelCaption(el); } // kết quả video: ưu tiên phần mô tả
+    return postMessageFB(el);
+  }
+  function postMessageFB(el, noFallback) {
     // Bài chia sẻ lại: có lời của người chia sẻ + nội dung bài gốc lồng bên trong -> đọc CẢ HAI.
     const msgs = [...el.querySelectorAll(MSG_SEL)].filter((m) => !inCommentOf(m, el) && !(m.parentElement && m.parentElement.closest(MSG_SEL)));
     if (msgs.length) {
@@ -263,6 +283,7 @@
       seen.add(t); out.push(t);
     }
     if (out.length) return out.join(" ").trim();
+    if (noFallback) return "";
     // Dự phòng: toàn bộ chữ hiển thị của bài, trừ tiêu đề (tên người đăng), bình luận, nút, ô nhập.
     const author = postAuthor(el);
     let t = visibleText(el);
@@ -455,12 +476,16 @@
     return null;
   }
 
-  function openCommentBox(post) {
-    if (TH) { const b = threadsReplyButton(post); if (b) b.click(); return !!b; }
-    const btn = [...post.querySelectorAll('[role="button"], [aria-label]')].find((el) => {
+  function commentButton(post) {
+    const cands = [...post.querySelectorAll('[role="button"], [aria-label]')].filter((el) => !inCommentOf(el, post) && !el.closest("form"));
+    return cands.find((el) => {
       const l = (el.getAttribute("aria-label") || el.textContent || "").trim().toLowerCase();
       return /^(bình luận|viết bình luận|comment|leave a comment|write a comment)/.test(l);
-    });
+    }) || cands.find((el) => /(^|\s)(bình luận|comments?)$/i.test((el.getAttribute("aria-label") || "").trim())) || null; // "22 bình luận"
+  }
+  function openCommentBox(post) {
+    if (TH) { const b = threadsReplyButton(post); if (b) b.click(); return !!b; }
+    const btn = commentButton(post);
     if (btn) btn.click();
     return !!btn;
   }
@@ -636,7 +661,13 @@
   async function sendOne(id) {
     const m = matches.get(id);
     if (!m || m.done) return false;
-    if (reelCards.has(m.el)) return "reel"; // reel: mở trang reel để bình luận (xem runBatch)
+    if (reelCards.has(m.el)) {
+      revealLinks(m.el); await sleep(400);
+      if (!boxInPost(m.el) && !commentButton(m.el)) {
+        if (mediaLink(m.el)) return "reel"; // không bình luận tại chỗ được: mở trang reel / video (xem runBatch)
+        return skipPost(m, "không có nút bình luận và không lấy được link của video");
+      }
+    }
     if (!document.contains(m.el)) return skipPost(m, "bài đã bị cuộn mất khỏi trang");
 
     // Bài này đã bình luận (kể cả ở lần trước)? -> bỏ qua.
@@ -920,7 +951,7 @@
     watch.stop();
     const status = sent ? (watch.status() || "ok") : "failed";
     return { sent, status, msg: !sent ? "Đã điền nhưng có vẻ chưa gửi được reel này."
-      : status === "pending" ? "Đã gửi, bình luận reel đang CHỜ DUYỆT." : status === "hidden" ? "Đã gửi nhưng bình luận reel BỊ ẨN." : `Đã bình luận reel: "${text.slice(0, 50)}"` };
+      : status === "pending" ? "Đã gửi, bình luận reel đang CHỜ DUYỆT." : status === "hidden" ? "Đã gửi nhưng bình luận reel BỊ ẨN." : `Đã bình luận reel / video: "${text.slice(0, 50)}"` };
   }
 
   // Mở reel bằng cách BẤM vào nó trên trang kết quả (như người dùng), bình luận, rồi quay lại.
