@@ -331,22 +331,38 @@
     return body.length >= 30 && l.startsWith(s);
   }
   const splitKey = (k) => { const i = k.indexOf("|"); return [k.slice(2, i), k.slice(i + 1)]; };
-  function alreadyCommented(state, keys) {
-    return keys.some((k) => {
-      if (!k || k === "t:") return false;
+  // Trả về khoá đã lưu khớp với bài (để giải thích / gỡ đánh dấu), hoặc null.
+  function commentedMatch(state, keys) {
+    for (const k of keys) {
+      if (!k || k === "t:") continue;
       if (k.startsWith("a:")) {
         const legacy = "t:" + k.slice(k.indexOf("|") + 1);
         const [au, tx] = splitKey(k);
-        return state.commentedIds.some((c) => {
+        const hit = state.commentedIds.find((c) => {
           if (c.startsWith("t:")) return sameText(c, legacy);
           if (!c.startsWith("a:")) return false;
           const [cau, ctx] = splitKey(c);
           // Tên người đăng có lúc chưa tải kịp (trống): khi đó chỉ so nội dung.
           return (cau === au || !cau || !au) && sameText("t:" + ctx, "t:" + tx);
         });
-      }
-      return state.commentedIds.includes(k);
-    });
+        if (hit) return hit;
+      } else if (state.commentedIds.includes(k)) return k;
+    }
+    return null;
+  }
+  // "Bình luận cả bài đã bình luận trước đó" (recommentOld): bỏ qua lịch sử cũ, chỉ tránh bình luận
+  // 2 lần vào cùng một bài trong tab này (danh sách riêng của tab, mất khi đóng tab).
+  const TAB_DONE = "fca-done-tab";
+  function tabDone() { try { return JSON.parse(sessionStorage.getItem(TAB_DONE) || "[]"); } catch (_) { return []; } }
+  function addTabDone(keys) {
+    try { const l = tabDone().filter((k) => !keys.includes(k)); sessionStorage.setItem(TAB_DONE, JSON.stringify([...l.slice(-499), ...keys])); } catch (_) {}
+  }
+  const doneState = (state) => (settings && settings.recommentOld ? { commentedIds: tabDone() } : state);
+  const alreadyCommented = (state, keys) => !!commentedMatch(doneState(state), keys);
+  function dupReason(saved) {
+    if (saved.startsWith("t:")) return `trùng nội dung với bài đã bình luận (danh sách cũ, không có tên người đăng): "${saved.slice(2, 50)}…"`;
+    if (saved.startsWith("a:")) { const [au, tx] = splitKey(saved); return `trùng ${au ? "người đăng \"" + au + "\" và " : ""}phần đầu nội dung với bài đã bình luận: "${tx.slice(0, 50)}…"`; }
+    return `trùng link với bài đã bình luận (${saved})`;
   }
 
   const idOf = new WeakMap();
@@ -690,7 +706,7 @@
       // Ô này đã được gửi rồi -> đây là bài vừa bình luận (trùng). Bỏ qua, ghi nhớ, đi tiếp.
       await closePostDialogs(); m.done = true;
       const st = await getState(); const keys = (m.keys || [id]).filter((k) => k !== "t:");
-      st.commentedIds = [...st.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; await saveState(st);
+      st.commentedIds = [...st.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; addTabDone(keys); await saveState(st);
       m.status = "before"; setStatus("Bỏ qua bài đã bình luận (trùng)."); return false;
     }
 
@@ -731,7 +747,7 @@
     // Lưu ngay là "đã bình luận" để không bao giờ bình luận lại bài này.
     const state = await getState();
     const keys = [...new Set([...(m.keys || [id]), ...(dialog && postMessage(dialog) ? [authorKey(dialog, postMessage(dialog))] : [])])].filter((k) => k && k !== "t:" && !k.endsWith("|") && !k.startsWith("a:|")); // bỏ khoá thiếu tên người đăng
-    state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys];
+    state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; addTabDone(keys);
     if (sent) {
       state.lastCommentAt = Date.now(); state.countToday += 1;
       if (m.status === "pending") state.pendingToday = (state.pendingToday || 0) + 1;
@@ -896,7 +912,7 @@
     await sleep(3000); // chờ trang reel tải
     const finish = async (ok, status, msg) => {
       const st = await getState();
-      st.commentedIds = [...st.commentedIds.filter((k) => !reel.keys.includes(k)).slice(-2999), ...reel.keys]; // đã thử: không thử lại
+      st.commentedIds = [...st.commentedIds.filter((k) => !reel.keys.includes(k)).slice(-2999), ...reel.keys]; addTabDone(reel.keys); // đã thử: không thử lại
       if (ok) {
         st.lastCommentAt = Date.now(); st.countToday += 1;
         if (status === "pending") st.pendingToday = (st.pendingToday || 0) + 1;
@@ -982,7 +998,7 @@
     const res = await reelCommentCore();
     m.status = res.sent ? res.status : "skip"; if (!res.sent) m.why = res.msg.replace(/ — bỏ qua\.?$/, "");
     const s2 = await getState();
-    s2.commentedIds = [...s2.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; // đã thử: không thử lại
+    s2.commentedIds = [...s2.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; addTabDone(keys); // đã thử: không thử lại
     if (res.sent) {
       s2.lastCommentAt = Date.now(); s2.countToday += 1;
       if (res.status === "pending") s2.pendingToday = (s2.pendingToday || 0) + 1;
@@ -1174,6 +1190,7 @@
           <label title="Khoảng cách giữa 2 bình luận">⏱ Cách <input type="number" min="0.5" step="0.5" class="fca-delay"> phút/bài</label>
           <label title="Số bài mỗi lần bấm">· <input type="number" min="1" max="20" class="fca-bsize"> bài/lần</label>
         </div>
+        <label class="fca-again" title="Bỏ chọn: không bình luận lại bài đã bình luận ở các lần trước"><input type="checkbox" class="fca-again-cb"> Bình luận cả bài đã bình luận trước đó</label>
         <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
         <button class="fca-big">▶ Điền & gửi bình luận</button>
 
@@ -1232,6 +1249,17 @@
       inp.addEventListener("keypress", (e) => e.stopPropagation());
       inp.addEventListener("blur", save);
     }
+    const againCb = panel.querySelector(".fca-again-cb");
+    againCb.checked = !!settings.recommentOld;
+    againCb.onchange = async () => {
+      settings.recommentOld = againCb.checked;
+      await saveSettings({ recommentOld: againCb.checked });
+      // Bài vừa bị coi là "đã bình luận trước đó" được đưa lại vào danh sách.
+      for (const m of matches.values()) if (m.status === "before") { m.done = false; delete m.status; }
+      document.querySelectorAll(".fca-commented").forEach((e) => e.classList.remove("fca-commented"));
+      setStatus(againCb.checked ? "Sẽ bình luận cả bài đã bình luận ở lần trước (mỗi bài 1 lần trong tab này)." : "Bỏ qua bài đã bình luận ở lần trước.");
+      scan();
+    };
     const stSel = panel.querySelector(".fca-stype");
     if (stSel) {
       stSel.value = settings.searchType || "posts";
@@ -1278,6 +1306,8 @@
     fillKeywords();
     const ss = panel && panel.querySelector(".fca-stype");
     if (ss) ss.value = settings.searchType || "posts";
+    const ag = panel && panel.querySelector(".fca-again-cb");
+    if (ag) ag.checked = !!settings.recommentOld;
     const cur = tplSel.value;
     tplSel.innerHTML = `<option value="-1">🎲 Mẫu ngẫu nhiên</option>` +
       settings.templates.map((t, i) => `<option value="${i}"></option>`).join("");
@@ -1412,6 +1442,21 @@
       row.querySelector(".fca-snip").textContent = x.snippet;
       row.querySelector(".fca-reason").textContent = "↳ " + x.reason;
       row.querySelector(".fca-go").onclick = () => { markCurrent(x.el); scrollToPost(x.el); };
+      if (x.saved) {
+        // Nhận nhầm là đã bình luận: admin gỡ khoá trùng, bài được đưa lại vào danh sách.
+        const b = document.createElement("button");
+        b.className = "fca-go"; b.textContent = "Chưa bình luận bài này";
+        b.title = "Gỡ đánh dấu trùng để bài này được bình luận";
+        b.onclick = async () => {
+          const st = await getState();
+          st.commentedIds = st.commentedIds.filter((k) => k !== x.saved);
+          await saveState(st);
+          x.el.classList.remove("fca-commented");
+          setStatus("Đã gỡ đánh dấu trùng. Bài sẽ được đưa lại vào danh sách.");
+          scan();
+        };
+        row.querySelector(".fca-actions").appendChild(b);
+      }
       box.appendChild(row);
     }
     listEl.appendChild(box);
@@ -1502,7 +1547,7 @@
     const posts = findPosts();
     Object.assign(scanStats, { posts: posts.length, noText: 0, noKw: 0, commented: 0, lowEng: 0, expanding: 0, samples: [] });
     skipped = [];
-    const skip = (el, message, reason) => { if (skipped.length < 40) skipped.push({ el, reason, snippet: (postAuthor(el) ? postAuthor(el) + ": " : "") + message.slice(0, 90) }); };
+    const skip = (el, message, reason, saved) => { if (skipped.length < 40) skipped.push({ el, reason, saved, snippet: (postAuthor(el) ? postAuthor(el) + ": " : "") + message.slice(0, 90) }); };
     for (const el of posts) {
       const message = postMessage(el);
       if (scanStats.samples.length < 5) scanStats.samples.push({ len: message.length, tag: el.getAttribute("role") || (el.hasAttribute("aria-posinset") ? "posinset" : "div"), eng: engagement(el).known });
@@ -1530,7 +1575,8 @@
         skip(el, message, "trùng hệt (cùng người đăng, cùng nội dung) với một bài đã có trong danh sách"); continue;
       }
       const keys = postKeys(el, id);
-      if (settings.skipCommented && alreadyCommented(state, keys)) { markSkipped(el); scanStats.commented++; skip(el, message, "đã bình luận bài này rồi"); continue; }
+      const saved = commentedMatch(doneState(state), keys);
+      if (saved) { markSkipped(el); scanStats.commented++; skip(el, message, "đã bình luận rồi — " + dupReason(saved), saved); continue; }
       const eng = engagement(el);
       if (!passesEngagement(eng)) { scanStats.lowEng++; skip(el, message, `chưa đủ tương tác (${engText(eng) || "chưa đọc được số"})`); continue; } // chưa đủ tương tác (hoặc số chưa tải): xét lại ở lần quét sau
       el.classList.add("fca-match");

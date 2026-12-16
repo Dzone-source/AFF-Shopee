@@ -11,7 +11,8 @@ var DEFAULT_SETTINGS = {
   batchDelaySeconds: 300,  // khoảng cách giữa 2 bình luận trong một đợt (giây) — mặc định 5 phút
   minIntervalMinutes: 30,  // nghỉ tối thiểu giữa 2 đợt (phút)
   maxPerDay: 10,           // tối đa số bình luận mỗi ngày
-  skipCommented: true,     // bỏ qua bài đã bình luận
+  skipCommented: true,     // (cũ, không dùng nữa)
+  recommentOld: true,      // bình luận cả bài đã bình luận ở lần trước (chỉ tránh 2 lần trong cùng tab)
   exactKeywords: [],       // nếu có: bài PHẢI chứa nguyên văn một trong các cụm này mới được bình luận
   exactMatch: true,        // chỉ bình luận bài chứa NGUYÊN cụm từ khoá
   autoScroll: true,        // tự cuộn tải bài khi chưa đủ bài cho một đợt

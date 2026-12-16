@@ -10,7 +10,7 @@
   $("maxPerDay").value = s.maxPerDay;
   $("batchSize").value = s.batchSize;
   $("batchDelaySeconds").value = s.batchDelaySeconds;
-  $("skipCommented").checked = s.skipCommented;
+  $("skipCommented").checked = !s.recommentOld;
   $("sortRecent").checked = s.sortRecent;
   $("quoteSearch").checked = s.quoteSearch;
   $("autoNextKeyword").checked = s.autoNextKeyword;
@@ -30,7 +30,7 @@
       maxPerDay: Math.max(1, +$("maxPerDay").value || 1),
       batchSize: Math.min(20, Math.max(1, +$("batchSize").value || 1)),
       batchDelaySeconds: Math.max(30, +$("batchDelaySeconds").value || 300),
-      skipCommented: $("skipCommented").checked,
+      recommentOld: !$("skipCommented").checked,
       sortRecent: $("sortRecent").checked,
       quoteSearch: $("quoteSearch").checked,
       autoNextKeyword: $("autoNextKeyword").checked,
