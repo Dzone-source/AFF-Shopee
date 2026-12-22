@@ -890,22 +890,48 @@
   // Ô bình luận trên trang reel (khung bình luận bên cạnh video). Không bao giờ là ô nhắn tin.
   const CHAT_AREA = '[aria-label*="Messenger"], [aria-label*="chat" i], [aria-label*="tin nhắn" i], [aria-label*="nhắn tin" i], [data-pagelet*="Chat"]';
   const inView = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; };
+  const REEL_BOX_SEL = '[contenteditable="true"]:not([contenteditable="false"] *)';
+  const labelOf = (e) => ((e.getAttribute("aria-label") || "") + " " + (e.getAttribute("aria-placeholder") || "") + " " + (e.getAttribute("data-placeholder") || "")).toLowerCase();
+  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.height > 0 || e.isContentEditable); };
   function findReelBox() {
-    const ok = [...document.querySelectorAll(BOX_SEL)].filter((b) => {
-      const l = ((b.getAttribute("aria-label") || "") + " " + (b.getAttribute("aria-placeholder") || "")).toLowerCase();
-      const r = b.getBoundingClientRect();
-      return /bình luận|comment|trả lời|reply/.test(l) && !b.closest(CHAT_AREA) && !b.closest("#fca-panel") && r.width > 0 && r.height > 0;
-    });
+    const all = [...document.querySelectorAll(REEL_BOX_SEL)].filter((b) => !b.closest(CHAT_AREA) && !b.closest("#fca-panel") && visible(b));
+    // Ưu tiên ô có nhãn "bình luận / comment"; không có nhãn thì nhận ô soạn thảo nằm cạnh / trong khung bình luận.
+    const labelled = all.filter((b) => /bình luận|comment|trả lời|reply/.test(labelOf(b) + " " + ((b.closest("form, [role='dialog'], [role='complementary']") || b.parentElement || b).innerText || "").slice(0, 200).toLowerCase()));
+    const ok = labelled.length ? labelled : all.filter((b) => !/tìm kiếm|search|tin nhắn|message/.test(labelOf(b)));
     const box = ok.find(inView) || ok[0] || null;
     if (box && !inView(box)) box.scrollIntoView({ block: "center" });
     return box;
   }
+  const nearVideo = (e) => {
+    const v = currentVideo(); if (!v) return 0;
+    const a = e.getBoundingClientRect(), b = v.getBoundingClientRect();
+    return Math.hypot(a.left + a.width / 2 - (b.left + b.width / 2), a.top + a.height / 2 - (b.top + b.height / 2));
+  };
   function reelCommentButton() {
-    const btns = [...document.querySelectorAll('[role="button"][aria-label], div[aria-label][tabindex]')].filter((b) =>
-      /^(bình luận|comment|comments|xem bình luận)$/i.test((b.getAttribute("aria-label") || "").trim()) && !b.closest(CHAT_AREA) && inView(b));
-    // reel đang xem: nút gần giữa màn hình nhất
-    btns.sort((a, b) => Math.abs(a.getBoundingClientRect().top - innerHeight / 2) - Math.abs(b.getBoundingClientRect().top - innerHeight / 2));
+    const btns = [...document.querySelectorAll('[role="button"], [aria-label][tabindex], button')].filter((b) => {
+      if (b.closest(CHAT_AREA) || b.closest("#fca-panel") || !inView(b)) return false;
+      const l = (b.getAttribute("aria-label") || "").trim(), t = (b.innerText || "").trim();
+      const lab = l || t;
+      if (lab.length > 40 || /chia sẻ|share|thích|like|gửi|send/i.test(lab) && !/bình luận|comment/i.test(lab)) return false;
+      return /^(\d[\d.,]*\s*(k|n|tr)?\s*)?(bình luận|comments?|xem bình luận)(\s*\d[\d.,]*\s*(k|n|tr)?)?$/i.test(lab);
+    });
+    // reel đang xem: nút gần video đang phát nhất
+    btns.sort((a, b) => nearVideo(a) - nearVideo(b));
     return btns[0] || null;
+  }
+  // Khung bình luận đã mở nhưng ô soạn chỉ là dòng chữ "Viết bình luận…": bấm vào để ô soạn hiện ra.
+  function reelComposerPlaceholder() {
+    const hits = [...document.querySelectorAll('[role="button"], [tabindex], span, div')].filter((e) =>
+      e.children.length <= 2 && /^(viết bình luận|write a comment|bình luận dưới tên|comment as)/i.test((e.getAttribute("aria-label") || e.innerText || "").trim())
+      && !e.closest(CHAT_AREA) && !e.closest("#fca-panel") && inView(e));
+    // phần tử trong cùng (khung bao ngoài cũng chứa cùng dòng chữ, bấm vào khung ngoài không mở ô soạn)
+    return hits.find((e) => !hits.some((o) => o !== e && e.contains(o))) || null;
+  }
+  function reelDiag() {
+    const eds = [...document.querySelectorAll('[contenteditable="true"]')];
+    const btn = reelCommentButton();
+    return `chẩn đoán: nút bình luận ${btn ? '"' + ((btn.getAttribute("aria-label") || btn.innerText || "").trim().slice(0, 20)) + '"' : "không thấy"}; ô soạn ${eds.length} (` +
+      eds.slice(0, 3).map((e) => (labelOf(e).trim() || "không nhãn").slice(0, 25) + (e.closest(CHAT_AREA) ? "/chat" : "") + (visible(e) ? "" : "/ẩn")).join(", ") + ")";
   }
   async function commentOnReelPage(r) {
     const reel = r.reel;
@@ -949,8 +975,10 @@
     await waitFor(() => findReelBox() || reelCommentButton() || (reelUnavailable() ? true : null), 8000);
     if (reelUnavailable()) return { sent: false, status: "failed", msg: "Reel này không xem được (người đăng giới hạn người xem hoặc đã xoá) — bỏ qua." };
     let box = findReelBox();
-    if (!box) { const b = reelCommentButton(); if (b) b.click(); box = await waitFor(findReelBox, 6000); }
-    if (!box) return { sent: false, status: "failed", msg: "Không tìm thấy ô bình luận của reel — bỏ qua." };
+    if (!box) { const b = reelCommentButton(); if (b) b.click(); box = await waitFor(() => findReelBox() || reelComposerPlaceholder(), 6000); }
+    if (box && !box.isContentEditable) { box.click(); box = await waitFor(findReelBox, 4000); }
+    if (!box) { const ph = reelComposerPlaceholder(); if (ph) { ph.click(); box = await waitFor(findReelBox, 4000); } }
+    if (!box) return { sent: false, status: "failed", msg: "Không tìm thấy ô bình luận của reel (" + reelDiag() + ") — bỏ qua." };
     const text = spin(settings.templates[Math.floor(Math.random() * settings.templates.length)]);
     box.focus({ preventScroll: true });
     await sleep(rand(300, 700));
@@ -1060,7 +1088,7 @@
     return !!ok;
   }
   async function reelFeedLoop() {
-    let skippedRow = 0;
+    let skippedRow = 0, failRow = 0;
     while (batch.done < batch.total && !batch.stop) {
       const state = await getState();
       if (state.countToday >= settings.maxPerDay) { batch.reason = `Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`; break; }
@@ -1105,6 +1133,8 @@
       }
       await saveState(st);
       setStatus(res.msg);
+      failRow = res.sent ? 0 : failRow + 1;
+      if (failRow >= 3) { batch.reason = "3 reel liên tiếp không bình luận được: " + res.msg; break; }
       if (res.sent) {
         batch.done += 1;
         batch.hiddenStreak = res.status === "hidden" ? batch.hiddenStreak + 1 : 0;
