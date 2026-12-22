@@ -907,15 +907,21 @@
     const a = e.getBoundingClientRect(), b = v.getBoundingClientRect();
     return Math.hypot(a.left + a.width / 2 - (b.left + b.width / 2), a.top + a.height / 2 - (b.top + b.height / 2));
   };
+  // Nút bình luận của reel: thường nằm ở THANH DỌC bên phải video (Thích / Bình luận / Chia sẻ, kiểu điện thoại),
+  // nhãn có thể ở aria-label của khung, của biểu tượng bên trong, hoặc chỉ là chữ hiện ra.
+  const RE_CMT_LABEL = /(^|\s|:)(bình luận|comments?|xem bình luận)(\s|:|$)/i;
   function reelCommentButton() {
-    const btns = [...document.querySelectorAll('[role="button"], [aria-label][tabindex], button')].filter((b) => {
-      if (b.closest(CHAT_AREA) || b.closest("#fca-panel") || !inView(b)) return false;
-      const l = (b.getAttribute("aria-label") || "").trim(), t = (b.innerText || "").trim();
+    const seen = new Set(), btns = [];
+    for (const e of document.querySelectorAll('[aria-label], [role="button"], button')) {
+      if (e.closest(CHAT_AREA) || e.closest("#fca-panel") || !inView(e)) continue;
+      const l = (e.getAttribute("aria-label") || "").trim(), t = e.matches('[role="button"], button') ? (e.innerText || "").trim() : "";
       const lab = l || t;
-      if (lab.length > 40 || /chia sẻ|share|thích|like|gửi|send/i.test(lab) && !/bình luận|comment/i.test(lab)) return false;
-      return /^(\d[\d.,]*\s*(k|n|tr)?\s*)?(bình luận|comments?|xem bình luận)(\s*\d[\d.,]*\s*(k|n|tr)?)?$/i.test(lab);
-    });
-    // reel đang xem: nút gần video đang phát nhất
+      if (!lab || lab.length > 60 || !RE_CMT_LABEL.test(lab) || /viết bình luận|write a comment|chia sẻ|share/i.test(lab)) continue;
+      const btn = e.closest('[role="button"], button, a, [tabindex]') || e; // nhãn nằm trên biểu tượng: bấm vào nút chứa nó
+      if (btn.closest("#fca-panel") || seen.has(btn)) continue;
+      seen.add(btn); btns.push(btn);
+    }
+    // reel đang xem: nút gần video đang phát nhất (thanh bên phải được ưu tiên tự nhiên vì sát video)
     btns.sort((a, b) => nearVideo(a) - nearVideo(b));
     return btns[0] || null;
   }
