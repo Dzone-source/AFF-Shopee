@@ -17,6 +17,12 @@ mỗi lần bấm, tiện ích bình luận tối đa "bài/lần" bài (≤ 20)
 - Không bao giờ điền vào ô chat Messenger trên trang reel.
 - Reel được mở bằng cách **bấm vào reel** trên trang kết quả (như người dùng). Reel báo
   "Bạn hiện không xem được nội dung này" (bị giới hạn người xem / đã xoá) thì bỏ qua, không tính, chuyển reel kế.
+- **Chạy ở bảng tin Reels**: mở `facebook.com/reel/...` (bảng tin Reels), bấm **▶**: tiện ích đọc mô tả reel đang xem;
+  khớp từ khoá thì chờ tới lượt → bình luận → ở lại vài giây → bấm **reel tiếp theo**; không khớp / đã bình luận /
+  không xem được thì chuyển ngay sang reel kế. Dừng khi đủ số bài/lần, hết giới hạn ngày, hoặc lướt 30 reel liên tiếp
+  không phù hợp. Chỉ chạy khi bạn bấm ▶, không tự chạy lại.
+- **Công tắc "Bắt buộc khớp"** (cạnh ô "Bắt buộc chứa chính xác"): tắt thì không lọc từ khoá nữa, bình luận mọi bài /
+  reel (vẫn tránh bài chứa từ loại trừ). Áp dụng cho bài viết, kết quả tìm Video và bảng tin Reels.
 
 ## Threads
 Chạy trên **threads.com** (và threads.net) giống hệt Facebook: cùng cửa sổ nổi (tiêu đề ghi "· Threads"),

@@ -470,6 +470,7 @@
   function matchKeyword(text) {
     const t = norm(text);
     if (settings.excludeKeywords.some((k) => k && t.includes(norm(k)))) return null;
+    if (settings.requireKeyword === false) return "tất cả"; // công tắc "Bắt buộc khớp từ khoá" đang tắt
     // Ô "Bắt buộc chứa chính xác" có nội dung -> chỉ bài chứa nguyên văn một trong các cụm đó.
     if (settings.exactKeywords && settings.exactKeywords.length) return settings.exactKeywords.find((k) => hasPhrase(t, k)) || null;
     if (settings.exactMatch) return activeKeywords().find((k) => hasPhrase(t, k)) || null;
@@ -1021,6 +1022,101 @@
     return res.sent;
   }
 
+  // ----- Bảng tin Reels (facebook.com/reel/…): bình luận reel đang xem rồi chuyển sang reel kế tiếp -----
+  const reelFeed = () => !TH && /^\/reel\//.test(location.pathname);
+  const reelIdNow = () => { const mm = location.pathname.match(/^\/reel\/(\d+)/); return mm ? "/reel/" + mm[1] : ""; };
+  function currentVideo() {
+    const vs = [...document.querySelectorAll("video")].filter(inView);
+    vs.sort((a, b) => { const c = (e) => { const r = e.getBoundingClientRect(); return Math.abs(r.top + r.height / 2 - innerHeight / 2); }; return c(a) - c(b); });
+    return vs[0] || null;
+  }
+  // Mô tả của reel đang xem: chữ trong khung bao quanh video (khung lớn nhất chỉ chứa 1 video), không lấy bình luận.
+  function reelFeedCaption() {
+    const v = currentVideo();
+    if (!v) return "";
+    let box = v.parentElement, best = null;
+    for (let i = 0; box && i < 14; i++, box = box.parentElement) {
+      if (box.querySelectorAll("video").length > 1 || box === document.body || box.getAttribute("role") === "main") break;
+      best = box;
+    }
+    if (!best) return "";
+    const parts = [...best.querySelectorAll('[dir="auto"]')]
+      .filter((e) => !e.closest('[role="article"], [role="button"], #fca-panel') && !e.querySelector('[dir="auto"]'))
+      .map((e) => (e.innerText || "").replace(/(…|\.\.\.)?\s*(Xem thêm|See more|Ẩn bớt|See less)\s*$/i, "").trim()).filter((t) => t.length > 1);
+    return [...new Set(parts)].join(" \n ");
+  }
+  async function nextReel() {
+    const before = location.pathname;
+    const btn = [...document.querySelectorAll('[role="button"][aria-label], div[aria-label][tabindex]')].find((b) =>
+      /^(thẻ tiếp theo|next card|reel tiếp theo|next reel|tiếp theo|next)$/i.test((b.getAttribute("aria-label") || "").trim()) && !b.closest(CHAT_AREA) && !b.closest("#fca-panel"));
+    const key = () => {
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // con trỏ đang ở ô bình luận thì phím mũi tên không chuyển reel
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, which: 40, bubbles: true }));
+    };
+    if (btn) btn.click(); else key();
+    let ok = await waitFor(() => (location.pathname !== before ? true : null), 6000);
+    if (!ok && btn) { key(); ok = await waitFor(() => (location.pathname !== before ? true : null), 5000); }
+    await sleep(2000); // chờ reel mới tải
+    return !!ok;
+  }
+  async function reelFeedLoop() {
+    let skippedRow = 0;
+    while (batch.done < batch.total && !batch.stop) {
+      const state = await getState();
+      if (state.countToday >= settings.maxPerDay) { batch.reason = `Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`; break; }
+      batch.phase = "find"; render();
+      setStatus("Đang xem reel…");
+      await waitFor(() => currentVideo(), 6000);
+      await sleep(1200);
+      if (batch.stop) break;
+      const id = reelIdNow();
+      const cap = reelFeedCaption();
+      const kw = settings.requireKeyword === false ? (matchKeyword(cap) || (cap ? null : "tất cả")) : cap ? matchKeyword(cap) : null;
+      let why = "";
+      if (reelUnavailable()) why = "không xem được";
+      else if (!kw) why = cap ? (settings.requireKeyword === false ? "chứa từ loại trừ" : "mô tả không khớp từ khoá") : "reel không có mô tả";
+      else if (id && alreadyCommented(state, [id])) why = "đã bình luận reel này";
+      if (why) {
+        if (++skippedRow >= 30) { batch.reason = `Đã lướt ${skippedRow} reel liên tiếp không phù hợp.`; break; }
+        setStatus(`Bỏ qua reel (${why}) — sang reel tiếp…`);
+        if (!(await nextReel())) { batch.reason = "Không chuyển được sang reel tiếp theo."; break; }
+        continue;
+      }
+      skippedRow = 0;
+      // Chờ đủ thời gian kể từ bình luận trước.
+      const last = state.lastCommentAt || 0;
+      let due = last + settings.batchDelaySeconds * 1000 + (last ? rand(0, 8000) : 0);
+      if (batch.shortUntil) { due = Math.min(due, batch.shortUntil); batch.shortUntil = 0; }
+      if (due > Date.now()) {
+        setStatus(`Reel này khớp${kw !== "tất cả" ? ` "${kw}"` : ""}. Chờ tới lượt bình luận…`);
+        await waitUntil(due, "wait");
+        if (batch.stop) break;
+      }
+      if (reelIdNow() !== id) continue; // bạn đã lướt sang reel khác trong lúc chờ: xét lại reel đang xem
+      batch.phase = "send"; render();
+      await refreshLock();
+      const res = await reelCommentCore();
+      const st = await getState();
+      if (id) { st.commentedIds = [...st.commentedIds.filter((k) => k !== id).slice(-2999), id]; addTabDone([id]); }
+      if (res.sent) {
+        st.lastCommentAt = Date.now(); st.countToday += 1;
+        if (res.status === "pending") st.pendingToday = (st.pendingToday || 0) + 1;
+        if (res.status === "hidden") st.hiddenToday = (st.hiddenToday || 0) + 1;
+      }
+      await saveState(st);
+      setStatus(res.msg);
+      if (res.sent) {
+        batch.done += 1;
+        batch.hiddenStreak = res.status === "hidden" ? batch.hiddenStreak + 1 : 0;
+        if (res.status === "pending") batch.shortUntil = Date.now() + PENDING_SKIP_S * 1000;
+        if (batch.hiddenStreak >= 2) { batch.stop = true; batch.reason = "2 bình luận liên tiếp bị ẩn / không đăng được — Facebook có thể đang hạn chế tài khoản. Dừng để an toàn."; break; }
+      }
+      if (batch.done >= batch.total || batch.stop) break;
+      if (res.sent) { await waitUntil(Date.now() + (batch.shortUntil ? 5000 : 15000), "stay"); if (batch.stop) break; }
+      if (!(await nextReel())) { batch.reason = "Không chuyển được sang reel tiếp theo."; break; }
+    }
+  }
+
   const PENDING_SKIP_S = 60; // bình luận chờ duyệt: sau 60 giây chuyển sang bài tiếp, không chờ hết thời gian giãn cách
 
   async function runBatch() {
@@ -1042,7 +1138,8 @@
     resumeCtx = null;
     sending = true; render();
     try {
-      while (batch.done < total && !batch.stop) {
+      if (reelFeed()) await reelFeedLoop();
+      else while (batch.done < total && !batch.stop) {
         const state = await getState();
         if (state.countToday >= settings.maxPerDay) { batch.reason = `Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`; break; }
 
@@ -1176,6 +1273,7 @@
         </div>
         <div class="fca-kwrow">
           <input class="fca-exact-input" placeholder="Bắt buộc chứa chính xác (để trống = dùng ô trên)" title="Bài phải chứa NGUYÊN VĂN một trong các cụm này (cách nhau dấu phẩy) mới được bình luận. Enter để lưu.">
+          <label class="fca-req" title="Tắt: không lọc từ khoá — bình luận mọi bài / reel (vẫn tránh từ loại trừ)"><input type="checkbox" class="fca-req-cb"> Bắt buộc khớp</label>
         </div>
         <div class="fca-kw-note"></div>
         <div class="fca-engrow">
@@ -1249,6 +1347,14 @@
       inp.addEventListener("keypress", (e) => e.stopPropagation());
       inp.addEventListener("blur", save);
     }
+    const reqCb = panel.querySelector(".fca-req-cb");
+    reqCb.checked = settings.requireKeyword !== false;
+    reqCb.onchange = async () => {
+      settings.requireKeyword = reqCb.checked;
+      await saveSettings({ requireKeyword: reqCb.checked });
+      setStatus(reqCb.checked ? "Chỉ bình luận bài / reel khớp từ khoá." : "Đã tắt lọc từ khoá: bình luận mọi bài / reel (trừ bài chứa từ loại trừ).");
+      if (!batch) rescanAll(); else needRescan = true;
+    };
     const againCb = panel.querySelector(".fca-again-cb");
     againCb.checked = !!settings.recommentOld;
     againCb.onchange = async () => {
@@ -1306,6 +1412,8 @@
     fillKeywords();
     const ss = panel && panel.querySelector(".fca-stype");
     if (ss) ss.value = settings.searchType || "posts";
+    const rq = panel && panel.querySelector(".fca-req-cb");
+    if (rq) rq.checked = settings.requireKeyword !== false;
     const ag = panel && panel.querySelector(".fca-again-cb");
     if (ag) ag.checked = !!settings.recommentOld;
     const cur = tplSel.value;
@@ -1375,11 +1483,15 @@
 
     const q = searchKeyword();
     const ex = settings.exactKeywords || [];
-    panel.querySelector(".fca-kw-note").textContent = ex.length
+    panel.querySelector(".fca-kw-note").textContent = settings.requireKeyword === false
+      ? "Không lọc từ khoá: bình luận mọi bài / reel (trừ bài chứa từ loại trừ)."
+      : reelFeed() ? (ex.length ? `Bảng tin Reels: chỉ bình luận reel có mô tả chứa: ${ex.join(", ")}` : `Bảng tin Reels: chỉ bình luận reel có mô tả chứa từ khoá ở ô trên.`)
+      : ex.length
       ? `Chỉ bình luận bài chứa chính xác: ${ex.join(", ")}`
       : (q ? `Trang đang tìm "${q}" — cũng được tính là từ khoá. ` : "") + (settings.exactMatch ? "Khớp chính xác cụm từ." : "Khớp gần đúng.");
     panel.querySelector(".fca-kw-input").disabled = !!batch;
-    panel.querySelector(".fca-exact-input").disabled = !!batch;
+    panel.querySelector(".fca-exact-input").disabled = !!batch || settings.requireKeyword === false;
+    panel.querySelector(".fca-req-cb").disabled = !!batch;
     for (const sel of [".fca-sort", ".fca-min-r", ".fca-min-c", ".fca-delay", ".fca-bsize"]) panel.querySelector(sel).disabled = !!batch;
     bigBtn.classList.toggle("fca-stop", !!batch);
     if (batch) {

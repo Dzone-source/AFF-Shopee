@@ -56,3 +56,5 @@
 #fca-panel .fca-reason { font-size: 11px; color: #b35c00; margin: 2px 0 4px; }
 #fca-panel .fca-stype { flex: 0 0 auto; padding: 4px; border: 1px solid #ccd0d5; border-radius: 6px; font-size: 12px; }
 #fca-panel .fca-again { display: flex; gap: 6px; align-items: center; margin: 0 10px 6px; font-size: 12px; color: #333; cursor: pointer; }
+#fca-panel .fca-req { display: flex; gap: 4px; align-items: center; font-size: 12px; color: #333; white-space: nowrap; cursor: pointer; }
+#fca-panel .fca-kwrow .fca-exact-input { flex: 1; min-width: 0; }

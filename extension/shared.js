@@ -14,6 +14,7 @@ var DEFAULT_SETTINGS = {
   skipCommented: true,     // (cũ, không dùng nữa)
   recommentOld: true,      // bình luận cả bài đã bình luận ở lần trước (chỉ tránh 2 lần trong cùng tab)
   exactKeywords: [],       // nếu có: bài PHẢI chứa nguyên văn một trong các cụm này mới được bình luận
+  requireKeyword: true,    // tắt = không lọc từ khoá, bình luận mọi bài / reel
   exactMatch: true,        // chỉ bình luận bài chứa NGUYÊN cụm từ khoá
   autoScroll: true,        // tự cuộn tải bài khi chưa đủ bài cho một đợt
   sortBy: "recent",        // "recent": mới nhất trước | "engagement": tương tác cao nhất trước
