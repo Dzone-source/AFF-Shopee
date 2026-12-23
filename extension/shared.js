@@ -12,7 +12,7 @@ var DEFAULT_SETTINGS = {
   minIntervalMinutes: 30,  // nghỉ tối thiểu giữa 2 đợt (phút)
   maxPerDay: 10,           // tối đa số bình luận mỗi ngày
   skipCommented: true,     // (cũ, không dùng nữa)
-  recommentOld: true,      // bình luận cả bài đã bình luận ở lần trước (chỉ tránh 2 lần trong cùng tab)
+  recommentOld: false,     // true = bình luận cả bài đã bình luận ở lần trước (chỉ tránh 2 lần trong cùng tab)
   exactKeywords: [],       // nếu có: bài PHẢI chứa nguyên văn một trong các cụm này mới được bình luận
   requireKeyword: true,    // tắt = không lọc từ khoá, bình luận mọi bài / reel
   exactMatch: true,        // chỉ bình luận bài chứa NGUYÊN cụm từ khoá

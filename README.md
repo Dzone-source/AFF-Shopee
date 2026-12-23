@@ -106,10 +106,9 @@ Popup hiện số phiên bản và báo **🆕 Có bản mới** khi trên GitHu
 - **Cửa sổ bài viết**: khi Facebook mở bài trong cửa sổ nổi để bình luận, tiện ích chỉ dùng cửa sổ vừa mở cho đúng bài đó
   (kiểm tra nội dung khớp), gửi xong thì đóng lại. Nếu không đóng được, hoặc gặp lại ô bình luận đã dùng, đợt sẽ dừng ngay
   để không bình luận lặp vào một bài.
-- **Bài đã bình luận ở lần trước**: mặc định **vẫn bình luận tiếp** (ô "Bình luận cả bài đã bình luận trước đó" trong khung
-  đang bật). Tiện ích chỉ tránh bình luận 2 lần vào cùng một bài trong cùng một tab (danh sách riêng của tab, mất khi đóng tab).
-  Bỏ chọn ô đó để quay lại cách cũ: nhớ link + người đăng + nội dung các bài đã bình luận và bỏ qua chúng (viền xanh nét đứt),
-  danh sách bỏ qua ghi rõ trùng với bài nào.
+- **Bài đã bình luận ở lần trước**: mặc định **bỏ qua** (viền xanh nét đứt), nhớ theo link + người đăng + nội dung,
+  kể cả sau khi tải lại trang; danh sách bỏ qua ghi rõ trùng với bài nào. Bật ô "Bình luận cả bài đã bình luận trước đó"
+  trong khung để bình luận lại (khi đó chỉ tránh 2 lần vào cùng một bài trong cùng một tab).
 - **Bài chia sẻ lại**: đọc cả lời của người chia sẻ lẫn nội dung bài gốc bên trong (tự mở "Xem thêm" của cả hai).
 - Đọc được cả bài viết bằng **chữ kiểu** (𝐌𝐚̂́𝐭 𝐱𝐞, 𝘮𝘢̂́𝘵 𝘹𝘦) và bài có ký tự ẩn.
 - Mục **Bài bị bỏ qua (n) — xem lý do** dưới danh sách: những bài có từ khoá (hoặc gần giống) nhưng không được chọn,
