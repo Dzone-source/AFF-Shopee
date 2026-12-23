@@ -125,8 +125,11 @@
 
   // ---------- Threads: mỗi bài là một khối "pressable" có link /@tên/post/mã ----------
   const TH_POST_SEL = 'div[data-pressable-container="true"]';
+  // Trang một bài (…/post/…): các khung bên dưới là TRẢ LỜI, không phải bài -> không lấy.
+  const threadsPostPage = () => TH && /\/post\//.test(location.pathname);
   function findPostsThreads() {
     scanStats.outside = 0;
+    if (threadsPostPage()) { scanStats.frames = 0; return []; }
     let all = [...document.querySelectorAll(TH_POST_SEL)];
     if (!all.length) {
       // Dự phòng: khung gần nhất chứa link thời gian của bài và nút Trả lời.
@@ -728,7 +731,9 @@
   async function clickThreadsPost(box) {
     // Đã gửi = ô soạn trống / biến mất, HOẶC nội dung vừa điền đã hiện thành trả lời trên trang (tránh bấm gửi 2 lần).
     const snip = (box.innerText || "").replace(/\s+/g, " ").trim().slice(0, 30);
-    const count = () => { if (!snip) return 0; const t = (document.body.innerText || "").replace(/\s+/g, " "); return t.split(snip).length - 1; };
+    // đếm số lần câu này hiện trên trang, KHÔNG tính khung tiện ích và chính ô soạn
+    const occ = (el) => (el && el.isConnected ? (el.innerText || "").replace(/\s+/g, " ").split(snip).length - 1 : 0);
+    const count = () => (snip ? occ(document.body) - occ(document.getElementById("fca-panel")) - occ(box) : 0);
     const base = count();
     const gone = () => !document.contains(box) || box.innerText.trim() === "" || count() > base;
     const { btn, how } = findThreadsSend(box);
@@ -940,6 +945,7 @@
 
   async function preflight() {
     if (sending) return false;
+    if (threadsPostPage()) { setStatus("Đang ở trang của MỘT bài (các bài bên dưới là trả lời). Quay lại trang tìm kiếm / bảng tin rồi bấm ▶."); return false; }
     const state = await getState();
     if (state.countToday >= settings.maxPerDay) { setStatus(`Đã đạt giới hạn ${settings.maxPerDay} bình luận hôm nay.`); return false; }
     const rest = runRestLeft(state);
