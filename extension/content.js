@@ -206,7 +206,10 @@
       return 0; // có nút nhưng không có số = 0
     };
     let r = get(/^(like|unlike|thích|bỏ thích)$/i), c = get(/^(reply|trả lời|phản hồi|comment|bình luận)$/i), sh = get(/^(repost|đăng lại)$/i);
-    if (r == null && c == null && sh == null) [r, c, sh] = threadsCountsByPosition(el);
+    // Đọc thêm theo vị trí trong hàng nút và lấy số lớn hơn (nhãn có thể có mà số lại nằm chỗ khác -> đọc ra 0).
+    const [pr, pc, ps] = threadsCountsByPosition(el);
+    const mx = (a, b) => (a == null ? b : b == null ? a : Math.max(a, b));
+    r = mx(r, pr); c = mx(c, pc); sh = mx(sh, ps);
     const score = (r || 0) + 2 * (c || 0) + 3 * (sh || 0);
     return { r, c, s: sh, score, known: r != null || c != null || sh != null };
   }
