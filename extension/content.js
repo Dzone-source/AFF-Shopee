@@ -146,7 +146,10 @@
   }
   function threadsReplyButton(el) {
     const svg = [...el.querySelectorAll("svg[aria-label]")].find((s) => /^(reply|trả lời|phản hồi|comment|bình luận)$/i.test((s.getAttribute("aria-label") || "").trim()));
-    return svg ? (svg.closest('[role="button"], button, a') || svg.parentElement) : null;
+    if (svg) return svg.closest('[role="button"], button, a') || svg.parentElement;
+    // Biểu tượng không có nhãn: nút Trả lời là biểu tượng thứ 2 trong hàng nút (♡ 💬 🔁 ✈).
+    const ar = threadsActionRow(el);
+    return ar && ar.icons[1] ? (ar.icons[1].closest('[role="button"], button') || ar.icons[1].parentElement) : null;
   }
   function postMessageThreads(el) {
     const seen = new Set(), out = [];
@@ -199,9 +202,49 @@
       }
       return 0; // có nút nhưng không có số = 0
     };
-    const r = get(/^(like|unlike|thích|bỏ thích)$/i), c = get(/^(reply|trả lời|phản hồi|comment|bình luận)$/i), sh = get(/^(repost|đăng lại)$/i);
+    let r = get(/^(like|unlike|thích|bỏ thích)$/i), c = get(/^(reply|trả lời|phản hồi|comment|bình luận)$/i), sh = get(/^(repost|đăng lại)$/i);
+    if (r == null && c == null && sh == null) [r, c, sh] = threadsCountsByPosition(el);
     const score = (r || 0) + 2 * (c || 0) + 3 * (sh || 0);
     return { r, c, s: sh, score, known: r != null || c != null || sh != null };
+  }
+  // Không có nhãn trên biểu tượng: đọc theo VỊ TRÍ trong hàng nút dưới bài (♡ thích, 💬 trả lời, 🔁 đăng lại, ✈ chia sẻ).
+  // Hàng nút = khung nhỏ nhất chứa từ 3 biểu tượng (svg) trở lên nằm cạnh nhau, ở cuối bài.
+  const TH_NUM = /^\d[\d.,]*\s*(k|n|m|tr|b)?$/i;
+  function threadsActionRow(el) {
+    let scope = el;
+    // Bài trên Threads có thể chỉ là phần chữ; hàng nút nằm ở khung cha (không chứa bài khác).
+    for (let i = 0; i < 4 && scope.parentElement; i++) {
+      if (scope.querySelectorAll("svg").length >= 3) break;
+      const up = scope.parentElement;
+      if ([...up.querySelectorAll(TH_POST_SEL)].some((o) => !scope.contains(o) && !o.contains(scope))) break;
+      scope = up;
+    }
+    const svgs = [...scope.querySelectorAll("svg")].filter((v) => { const b = v.getBoundingClientRect(); return b.width > 0 && b.width < 40 && !v.closest("#fca-panel"); });
+    if (svgs.length < 3) return null;
+    // Nhóm các biểu tượng nằm cùng một dòng, lấy dòng cuối cùng có ≥ 3 biểu tượng.
+    const rows = new Map();
+    for (const v of svgs) { const y = Math.round(v.getBoundingClientRect().top / 6); (rows.get(y) || rows.set(y, []).get(y)).push(v); }
+    const row = [...rows.entries()].filter(([, l]) => l.length >= 3).sort((a, b) => b[0] - a[0])[0];
+    if (!row) return null;
+    return { scope, icons: row[1].sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left) };
+  }
+  function threadsCountsByPosition(el) {
+    const ar = threadsActionRow(el);
+    if (!ar) return [null, null, null];
+    const { scope, icons } = ar;
+    const val = (v, next) => {
+      // chữ số nằm giữa biểu tượng này và biểu tượng kế tiếp trên cùng dòng
+      const vb = v.getBoundingClientRect(), mid = vb.top + vb.height / 2, left = vb.right, right = next ? next.getBoundingClientRect().left : left + 80;
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+      for (let t; (t = walker.nextNode());) {
+        const txt = (t.textContent || "").trim();
+        if (!TH_NUM.test(txt) || !t.parentElement) continue;
+        const b = t.parentElement.getBoundingClientRect();
+        if (b.width && Math.abs(b.top + b.height / 2 - mid) < 14 && b.left >= left - 2 && b.left < right) return parseCount(txt);
+      }
+      return 0;
+    };
+    return [val(icons[0], icons[1]), val(icons[1], icons[2]), val(icons[2], icons[3])];
   }
 
 
