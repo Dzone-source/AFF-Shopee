@@ -937,8 +937,10 @@
     // Lưu ngay là "đã bình luận" để không bao giờ bình luận lại bài này.
     const state = await getState();
     const keys = [...new Set([...(m.keys || [id]), ...(dialog && postMessage(dialog) ? [authorKey(dialog, postMessage(dialog))] : [])])].filter((k) => k && k !== "t:" && !k.endsWith("|") && !k.startsWith("a:|")); // bỏ khoá thiếu tên người đăng
-    state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys]; addTabDone(keys);
+    addTabDone(keys); // trong tab này không thử lại bài này
     if (sent) {
+      // Chỉ ghi nhớ lâu dài bài ĐÃ GỬI được; bài gửi lỗi lần sau vẫn được thử lại.
+      state.commentedIds = [...state.commentedIds.filter((k) => !keys.includes(k)).slice(-2999), ...keys];
       state.lastCommentAt = Date.now(); state.countToday += 1;
       if (m.status === "pending") state.pendingToday = (state.pendingToday || 0) + 1;
       if (m.status === "hidden") state.hiddenToday = (state.hiddenToday || 0) + 1;
