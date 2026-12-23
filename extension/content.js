@@ -1322,7 +1322,7 @@
         </div>
         <div class="fca-pacerow">
           <label title="Khoảng cách giữa 2 bình luận">⏱ Cách <input type="number" min="0.5" step="0.5" class="fca-delay"> phút/bài</label>
-          <label title="Số bài mỗi lần bấm">· <input type="number" min="1" max="20" class="fca-bsize"> bài/lần</label>
+          <label title="Số bài mỗi lần bấm">· <input type="number" min="1" max="200" class="fca-bsize"> bài/lần</label>
         </div>
         <label class="fca-again" title="Bỏ chọn: không bình luận lại bài đã bình luận ở các lần trước"><input type="checkbox" class="fca-again-cb"> Bình luận cả bài đã bình luận trước đó</label>
         <select class="fca-tpl" title="Chọn mẫu bình luận"></select>
@@ -1359,7 +1359,7 @@
       saveSettings({ batchDelaySeconds: sec }); setStatus(`Mỗi bài cách nhau ${fmtDelay(sec)}.`);
     });
     bsizeIn.addEventListener("change", () => {
-      const n = Math.min(20, Math.max(1, parseInt(bsizeIn.value, 10) || 5));
+      const n = Math.min(200, Math.max(1, parseInt(bsizeIn.value, 10) || 5));
       saveSettings({ batchSize: n }); setStatus(`Mỗi lần bấm bình luận ${n} bài.`);
     });
     const sortSel = panel.querySelector(".fca-sort"), minR = panel.querySelector(".fca-min-r"), minC = panel.querySelector(".fca-min-c");

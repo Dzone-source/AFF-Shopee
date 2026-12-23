@@ -28,7 +28,7 @@
       templates: lines($("templates").value),
       minIntervalMinutes: Math.max(1, +$("minIntervalMinutes").value || 1),
       maxPerDay: Math.max(1, +$("maxPerDay").value || 1),
-      batchSize: Math.min(20, Math.max(1, +$("batchSize").value || 1)),
+      batchSize: Math.min(200, Math.max(1, +$("batchSize").value || 1)),
       batchDelaySeconds: Math.max(30, +$("batchDelaySeconds").value || 300),
       recommentOld: !$("skipCommented").checked,
       sortRecent: $("sortRecent").checked,
