@@ -688,18 +688,37 @@
     box.dispatchEvent(new KeyboardEvent("keyup", opts));
   }
 
+  // Nút gửi trả lời trên Threads: nút có chữ "Đăng/Post", hoặc nút tròn chỉ có biểu tượng mũi tên (nhãn nằm trên
+  // nút hoặc trên biểu tượng). Không nhận được nhãn thì lấy nút-chỉ-có-biểu-tượng nằm bên phải ô soạn, xa nhất.
+  const RE_TH_SEND = /^(post|đăng|reply|trả lời|gửi|send|đăng trả lời|post reply)$/i;
+  const RE_TH_NOT_SEND = /mở rộng|expand|phóng to|thêm|add|đính kèm|attach|gif|emoji|biểu tượng|ảnh|photo|image|video|thăm dò|poll|vị trí|location|hashtag|chủ đề|topic|hủy|cancel|đóng|close/i;
   function clickThreadsPost(box) {
-    // Nút "Đăng" gần ô soạn nhất: đi lên dần từ ô soạn (tối đa 10 tầng, hoặc cả khung dialog).
-    const ok = (b) => /^(post|đăng|reply|trả lời)$/i.test((b.textContent || "").trim()) && b.getAttribute("aria-disabled") !== "true" && !b.disabled && !b.closest("#fca-panel");
+    const labelOfBtn = (b) => {
+      const svg = b.querySelector("svg[aria-label]");
+      return ((b.textContent || "").trim() || (b.getAttribute("aria-label") || "").trim() || (svg ? svg.getAttribute("aria-label").trim() : ""));
+    };
+    const enabled = (b) => b.getAttribute("aria-disabled") !== "true" && !b.disabled && !b.closest("#fca-panel") && !box.contains(b);
     const dlg = box.closest('[role="dialog"]');
+    const br = box.getBoundingClientRect();
     let btn = null;
     for (let n = box.parentElement, i = 0; n && i < 10 && !btn; n = n.parentElement, i++) {
-      btn = [...n.querySelectorAll('[role="button"], button')].find(ok) || null;
+      const cands = [...n.querySelectorAll('[role="button"], button')].filter(enabled);
+      btn = cands.find((b) => RE_TH_SEND.test(labelOfBtn(b))) || null;
+      if (!btn) {
+        // nút chỉ có biểu tượng, cùng hàng với ô soạn, nằm bên phải
+        const icons = cands.filter((b) => !(b.textContent || "").trim() && b.querySelector("svg") && !RE_TH_NOT_SEND.test(labelOfBtn(b)) && (() => {
+          const r = b.getBoundingClientRect();
+          return r.width > 0 && r.left >= br.right - 40 && r.top < br.bottom + 30 && r.bottom > br.top - 30;
+        })());
+        icons.sort((x, y) => y.getBoundingClientRect().right - x.getBoundingClientRect().right);
+        btn = icons[0] || null;
+      }
       if (n === dlg) break;
     }
     if (btn) btn.click();
     return !!btn;
   }
+
 
   function clickSubmitNear(box) {
     const scope = box.closest("form") || box.parentElement?.parentElement?.parentElement || document;
@@ -877,7 +896,7 @@
     if (dialog) { await sleep(rand(800, 1500)); await closePostDialogs(); }
     await scrollToPost(m.el, 3000); // sau khi gửi (và đóng cửa sổ bài), kéo trang về lại đúng bài đó
     if (!dialog) keepVisible(box);
-    if (!sent) return skipPost(m, "đã điền nhưng Facebook không nhận lệnh gửi");
+    if (!sent) return skipPost(m, `đã điền nhưng ${TH ? "Threads" : "Facebook"} không nhận lệnh gửi`);
     setStatus(m.status === "pending" ? `Đã gửi nhưng bình luận đang CHỜ DUYỆT — bỏ qua bài này, chuyển bài khác sau ${PENDING_SKIP_S}s.`
       : m.status === "hidden" ? "Đã gửi nhưng bình luận BỊ ẨN / không đăng được."
       : `Đã gửi: "${text.slice(0, 60)}"`);
@@ -1329,7 +1348,16 @@
         // 3) Bình luận.
         batch.phase = "send"; render();
         await refreshLock();
+        const hrefBefore = location.href;
         let r = await sendOne(id);
+        if (TH && location.href !== hrefBefore) {
+          // Bấm Trả lời đã mở trang bài viết: quay lại danh sách rồi tìm bài tiếp.
+          await sleep(1500);
+          history.back();
+          const back = await waitFor(() => (location.href === hrefBefore ? true : null), 6000);
+          if (!back) { batch.stop = true; batch.reason = "Không quay lại được trang danh sách sau khi trả lời."; break; }
+          await sleep(2000); scan();
+        }
         if (r === "abort") { batch.stop = true; batch.reason = statusEl ? statusEl.textContent : ""; break; }
         if (r === "reel") {
           const rr = await openAndCommentReel(id, m, searched, total);
