@@ -479,6 +479,28 @@
   }
 
   // ---------- Thao tác bình luận ----------
+  // Điền nội dung vào ô bình luận. Dán (paste) trước: trình soạn thảo của Facebook xử lý dán như khi bạn
+  // Ctrl+V, nên link (vd. s.shopee.vn/...) được nhận thành link bấm được. Không được thì gõ chèn chữ như cũ.
+  async function fillBox(box, text) {
+    const flat = (t) => (t || "").replace(/\s+/g, " ").trim();
+    document.execCommand("selectAll", false, null);
+    try {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", text);
+      box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    } catch (_) {}
+    await sleep(400);
+    if (!flat(box.innerText).includes(flat(text).slice(0, 30))) {
+      document.execCommand("selectAll", false, null);
+      document.execCommand("insertText", false, text);
+    }
+    // Link ở cuối câu: thêm một dấu cách để Facebook nhận link xong rồi mới gửi.
+    if (/https?:\/\/\S+$|\b[\w-]+\.[a-z]{2,}\/\S*$/i.test(text.trim())) {
+      try { const sel = getSelection(); sel.selectAllChildren(box); sel.collapseToEnd(); } catch (_) {} // con trỏ về cuối
+      document.execCommand("insertText", false, " ");
+    }
+    await sleep(300);
+  }
   const BOX_SEL = 'div[contenteditable="true"][role="textbox"]';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -716,8 +738,7 @@
     box.focus({ preventScroll: true }); // không để trình duyệt tự nhảy trang
     if (!dialog) keepVisible(box);
     await sleep(rand(300, 700));
-    document.execCommand("selectAll", false, null);
-    document.execCommand("insertText", false, text);
+    await fillBox(box, text);
     setStatus("Đã điền, đang gửi…");
     await sleep(rand(1200, 2500));
 
@@ -988,8 +1009,7 @@
     const text = spin(settings.templates[Math.floor(Math.random() * settings.templates.length)]);
     box.focus({ preventScroll: true });
     await sleep(rand(300, 700));
-    document.execCommand("selectAll", false, null);
-    document.execCommand("insertText", false, text);
+    await fillBox(box, text);
     setStatus("Đã điền, đang gửi…");
     await sleep(rand(1200, 2500));
     const before = box.innerText.trim();
