@@ -180,19 +180,30 @@
     const a = [...el.querySelectorAll('a[href^="/@"], a[href*="threads.com/@"], a[href*="threads.net/@"]')].find((x) => !/\/post\//.test(x.getAttribute("href") || "") && (x.textContent || "").trim());
     return a ? a.textContent.trim().slice(0, 40) : "";
   }
+  // Số đếm (Thích / Trả lời / Đăng lại) của bài Threads. Số có thể nằm trong nút chứa biểu tượng hoặc
+  // ở ô bên cạnh: đi lên từ biểu tượng tới khung chỉ chứa MỘT biểu tượng hành động rồi đọc số trong đó.
+  const TH_ACT = /^(like|unlike|thích|bỏ thích|reply|trả lời|phản hồi|comment|bình luận|repost|đăng lại|share|chia sẻ)$/i;
   function engagementThreads(el) {
+    const acts = [...el.querySelectorAll("svg[aria-label]")].filter((s) => TH_ACT.test((s.getAttribute("aria-label") || "").trim()));
     const get = (re) => {
-      for (const s of el.querySelectorAll("svg[aria-label]")) {
-        if (!re.test((s.getAttribute("aria-label") || "").trim())) continue;
-        const b = s.closest('[role="button"], button') || s.parentElement;
-        return parseCount((b.textContent || "").trim()) ?? 0;
+      const s = acts.find((x) => re.test((x.getAttribute("aria-label") || "").trim()));
+      if (!s) return null;
+      let n = s.parentElement;
+      for (let i = 0; i < 5 && n && n !== el; i++, n = n.parentElement) {
+        if (acts.filter((x) => n.contains(x)).length > 1) break; // khung đã chứa nút khác: dừng
+        const v = parseCount(n.getAttribute("aria-label")) ?? parseCount((n.textContent || "").trim());
+        if (v != null) return v;
+        // số nằm ở phần tử ngay sau (không phải nút khác)
+        const sib = n.nextElementSibling;
+        if (sib && !acts.some((x) => sib.contains(x))) { const w = parseCount((sib.textContent || "").trim()); if (w != null) return w; }
       }
-      return null;
+      return 0; // có nút nhưng không có số = 0
     };
-    const r = get(/^(like|unlike|thích|bỏ thích)$/i), c = get(/^(reply|trả lời|phản hồi|comment|bình luận)$/i), s = get(/^(repost|đăng lại)$/i);
-    const score = (r || 0) + 2 * (c || 0) + 3 * (s || 0);
-    return { r, c, s, score, known: r != null || c != null || s != null };
+    const r = get(/^(like|unlike|thích|bỏ thích)$/i), c = get(/^(reply|trả lời|phản hồi|comment|bình luận)$/i), sh = get(/^(repost|đăng lại)$/i);
+    const score = (r || 0) + 2 * (c || 0) + 3 * (sh || 0);
+    return { r, c, s: sh, score, known: r != null || c != null || sh != null };
   }
+
 
   function findPosts() {
     if (TH) return findPostsThreads();
@@ -855,7 +866,7 @@
         const h0 = document.documentElement.scrollHeight, y0 = window.scrollY;
         await smoothScrollBy(window.innerHeight * 0.9);
         await waitFor(() => document.documentElement.scrollHeight > h0 || null, 2500);
-        await sleep(400);
+        await sleep(TH ? 1500 : 400); // Threads tải bài chậm hơn: chờ lâu hơn để đọc kịp từng bài
         const moved = window.scrollY > y0 + 10 || document.documentElement.scrollHeight > h0;
         stale = moved ? 0 : stale + 1;
         if (stale >= 4) { loading.exhausted = true; setStatus("Đã cuộn hết trang, không tải thêm được bài."); break; }
