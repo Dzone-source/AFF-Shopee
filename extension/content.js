@@ -614,7 +614,8 @@
 
   // ----- Hộp thoại bài viết (Facebook mở bài trong cửa sổ nổi khi bấm "Bình luận" ở trang tìm kiếm) -----
   function postDialogs() {
-    if (TH) return [...document.querySelectorAll('div[role="dialog"]')].filter((d) => d.isConnected && !d.closest("#fca-panel"));
+    // Threads: chỉ tính khung đang HIỆN (Threads giữ sẵn khung ẩn trên trang).
+    if (TH) return [...document.querySelectorAll('div[role="dialog"]')].filter((d) => { const r = d.getBoundingClientRect(); return d.isConnected && !d.closest("#fca-panel") && r.width > 0 && r.height > 0; });
     return [...document.querySelectorAll('div[role="dialog"]')]
       .filter((d) => d.isConnected && !d.closest("#fca-panel") && !d.matches(NOT_POST_AREA) && !d.closest(NOT_POST_AREA));
   }
@@ -642,7 +643,27 @@
   }
 
   // Tìm ô bình luận CỦA ĐÚNG BÀI: trong bài, hoặc trong hộp thoại MỚI mở ra sau khi bấm "Bình luận".
+  // Threads: sau khi bấm Trả lời, ô soạn có thể hiện trong khung "Trả lời" (dialog, có khi là khung dùng lại)
+  // hoặc ngay dưới bài; ô có thể không có role="textbox". Nhận ô soạn MỚI hiện ra sau khi bấm.
+  const TH_EDIT_SEL = '[contenteditable="true"]';
+  const thEditables = () => [...document.querySelectorAll(TH_EDIT_SEL)].filter((b) => !b.closest("#fca-panel") && !b.parentElement?.closest(TH_EDIT_SEL) && visible(b));
+  async function findBoxForThreads(post, message) {
+    const before = new Set(thEditables());
+    const btn = threadsReplyButton(post);
+    if (!btn) return { box: null, dialog: null, why: "không thấy nút Trả lời của bài" };
+    btn.click();
+    const box = await waitFor(() => {
+      const eds = thEditables();
+      return eds.find((b) => !before.has(b) && b.closest('[role="dialog"]')) || eds.find((b) => !before.has(b))
+        || eds.find((b) => b.closest('[role="dialog"]') && (b.innerText || "").trim() === "") || null;
+    }, 7000);
+    if (!box) return { box: null, dialog: null, why: `bấm Trả lời rồi nhưng không thấy ô soạn (ô soạn trên trang: ${thEditables().length})` };
+    const dialog = box.closest('[role="dialog"]');
+    if (dialog && !dialogMatchesPost(dialog, message)) return { box: null, dialog, mismatch: true };
+    return { box, dialog };
+  }
   async function findBoxFor(post, message) {
+    if (TH) return findBoxForThreads(post, message);
     const inline = boxInPost(post);
     if (inline) return { box: inline, dialog: null };
     const before = new Set(postDialogs());
@@ -668,9 +689,14 @@
   }
 
   function clickThreadsPost(box) {
-    const scope = box.closest('[role="dialog"]') || box.parentElement?.parentElement?.parentElement?.parentElement || document;
-    const btn = [...scope.querySelectorAll('[role="button"], button')].find((b) =>
-      /^(post|đăng|reply|trả lời)$/i.test((b.textContent || "").trim()) && b.getAttribute("aria-disabled") !== "true" && !b.disabled);
+    // Nút "Đăng" gần ô soạn nhất: đi lên dần từ ô soạn (tối đa 10 tầng, hoặc cả khung dialog).
+    const ok = (b) => /^(post|đăng|reply|trả lời)$/i.test((b.textContent || "").trim()) && b.getAttribute("aria-disabled") !== "true" && !b.disabled && !b.closest("#fca-panel");
+    const dlg = box.closest('[role="dialog"]');
+    let btn = null;
+    for (let n = box.parentElement, i = 0; n && i < 10 && !btn; n = n.parentElement, i++) {
+      btn = [...n.querySelectorAll('[role="button"], button')].find(ok) || null;
+      if (n === dlg) break;
+    }
     if (btn) btn.click();
     return !!btn;
   }
@@ -792,10 +818,11 @@
     await sleep(rand(400, 800));
 
     const message = postMessage(m.el);
-    const { box, dialog, mismatch } = await findBoxFor(m.el, message);
+    const found = await findBoxFor(m.el, message);
+    const { box, dialog, mismatch } = found;
     if (mismatch) { await closePostDialogs(); return skipPost(m, "cửa sổ bài viết mở ra không khớp với bài này"); }
-    if (!box) { await closePostDialogs(); return skipPost(m, "không tìm thấy ô bình luận (bài tắt bình luận, hoặc phải mở bài mới bình luận được)"); }
-    if (usedBoxes.has(box)) {
+    if (!box) { await closePostDialogs(); return skipPost(m, "không tìm thấy ô bình luận — " + (found.why || "bài tắt bình luận, hoặc phải mở bài mới bình luận được")); }
+    if (!TH && usedBoxes.has(box)) { // Threads có thể dùng lại cùng một ô soạn cho mọi lần trả lời
       // Ô này đã được gửi rồi -> đây là bài vừa bình luận (trùng). Bỏ qua, ghi nhớ, đi tiếp.
       await closePostDialogs(); m.done = true;
       const st = await getState(); const keys = (m.keys || [id]).filter((k) => k !== "t:");
