@@ -158,7 +158,23 @@
       if (t.length < 2 || /^[\d.,\s]+[kmn]?$/i.test(t) || /^(dịch|translate|xem bản dịch|see translation|tác giả|author)$/i.test(t) || seen.has(t)) continue;
       seen.add(t); out.push(t);
     }
-    return out.join(" ").trim();
+    const txt = out.join(" ").trim();
+    return txt.length >= 2 ? txt : threadsTextFallback(el);
+  }
+  // Dự phòng khi Threads đổi cấu trúc (nội dung nằm trong link / nút bấm…): đọc chữ hiện trên khung bài,
+  // bỏ tên người đăng, thời gian, số đếm và chữ của các nút.
+  const TH_UI_LINE = /^(dịch|translate|xem bản dịch|see translation|tác giả|author|xem thêm|more|thêm|trả lời|reply|thích|like|đăng lại|repost|chia sẻ|share|theo dõi|follow|đã chỉnh sửa|edited|ghim|pinned|·|•)$/i;
+  const TH_TIME_LINE = /^(\d+\s*(giây|phút|giờ|ngày|tuần|tháng|năm|s|m|h|d|w|y)|\d{1,2}\/\d{1,2}(\/\d{2,4})?|hôm qua|yesterday|vừa xong|just now)$/i;
+  function threadsTextFallback(el) {
+    const author = postAuthorThreads(el);
+    const c = el.cloneNode(true);
+    // bỏ tên người đăng, thời gian, nút bấm (Thích / Trả lời…), biểu tượng
+    c.querySelectorAll('time, [role="button"], button, svg, img, video').forEach((x) => x.remove());
+    c.querySelectorAll('a[href]').forEach((a) => { if ((a.textContent || "").trim() === author || !(a.textContent || "").trim()) a.remove(); });
+    c.querySelectorAll("div, p, br, li").forEach((x) => x.after("\n"));
+    return (c.textContent || "").split("\n").map((l) => l.replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim()).filter((l) =>
+      l.length >= 2 && l !== author && !TH_UI_LINE.test(l) && !TH_TIME_LINE.test(l) && !/^[\d.,\s]+[kmn]?$/i.test(l)
+    ).join(" ").trim();
   }
   function postAuthorThreads(el) {
     const a = [...el.querySelectorAll('a[href^="/@"], a[href*="threads.com/@"], a[href*="threads.net/@"]')].find((x) => !/\/post\//.test(x.getAttribute("href") || "") && (x.textContent || "").trim());
@@ -1724,7 +1740,7 @@
     for (const el of posts) {
       const message = postMessage(el);
       if (scanStats.samples.length < 5) scanStats.samples.push({ len: message.length, tag: el.getAttribute("role") || (el.hasAttribute("aria-posinset") ? "posinset" : "div"), eng: engagement(el).known });
-      if (message.length < 2) { expandSeeMore(el); scanStats.noText++; continue; } // đang tải / chỉ có ảnh: chờ lần quét sau
+      if (message.length < 2) { expandSeeMore(el); scanStats.noText++; if (TH) skip(el, "(chỉ có ảnh / video, hoặc chưa đọc được chữ)", "không đọc được nội dung bài"); continue; } // đang tải / chỉ có ảnh: chờ lần quét sau
       const author = postAuthor(el);
       const kw = matchKeyword(message); // chỉ xét nội dung bài, không xét tên người đăng
       if (!kw) {
