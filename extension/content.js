@@ -728,29 +728,47 @@
     el.click();
   }
   let lastSendHow = "";
-  async function clickThreadsPost(box) {
-    // Đã gửi = ô soạn trống / biến mất, HOẶC nội dung vừa điền đã hiện thành trả lời trên trang (tránh bấm gửi 2 lần).
-    const snip = (box.innerText || "").replace(/\s+/g, " ").trim().slice(0, 30);
-    // đếm số lần câu này hiện trên trang, KHÔNG tính khung tiện ích và chính ô soạn
+  async function clickThreadsPost(box0) {
+    // Chỉ coi là ĐÃ GỬI khi: không còn ô soạn nào chứa câu vừa điền, HOẶC câu đó hiện thành trả lời trên trang
+    // (ngoài ô soạn và khung tiện ích). Threads có thể vẽ lại ô soạn (phần tử cũ biến mất nhưng chữ vẫn còn) —
+    // khi đó tìm lại ô soạn đang chứa câu đó và gửi tiếp bằng ô mới.
+    const snip = (box0.innerText || "").replace(/\s+/g, " ").trim().slice(0, 30);
     const occ = (el) => (el && el.isConnected ? (el.innerText || "").replace(/\s+/g, " ").split(snip).length - 1 : 0);
-    const count = () => (snip ? occ(document.body) - occ(document.getElementById("fca-panel")) - occ(box) : 0);
-    const base = count();
-    const gone = () => !document.contains(box) || box.innerText.trim() === "" || count() > base;
-    const { btn, how } = findThreadsSend(box);
-    lastSendHow = how;
-    if (btn) {
-      btn.click();
-      if (await waitFor(() => gone() || null, 4000)) return true;
-      if (document.contains(btn) && btn.getAttribute("aria-disabled") !== "true") { realClick(btn); lastSendHow = how + ", đã bấm lại"; if (await waitFor(() => gone() || null, 4000)) return true; }
-    }
-    // Phím tắt đăng: Ctrl/⌘ + Enter trong ô soạn.
-    box.focus();
-    for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
-      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, ...mod }));
-      if (await waitFor(() => gone() || null, 2500)) { lastSendHow += ", gửi bằng Ctrl+Enter"; return true; }
+    const editors = () => [...document.querySelectorAll('[contenteditable="true"]')].filter((e) => !e.parentElement?.closest('[contenteditable="true"]') && !e.closest("#fca-panel"));
+    const inEditors = () => editors().reduce((n, e) => n + occ(e), 0);
+    const outside = () => occ(document.body) - occ(document.getElementById("fca-panel")) - inEditors();
+    const live = () => (box0.isConnected && occ(box0) ? box0 : editors().find((e) => occ(e)) || null);
+    if (!snip) return false;
+    const base = outside();
+    const sent = () => inEditors() === 0 || outside() > base;
+    lastSendHow = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const box = live();
+      if (!box) return sent();
+      const { btn, how } = findThreadsSend(box);
+      lastSendHow += (lastSendHow ? "; " : "") + how;
+      if (btn) {
+        btn.click();
+        if (await waitFor(() => sent() || null, 4000)) return true;
+        if (btn.isConnected && btn.getAttribute("aria-disabled") !== "true" && live() === box) {
+          realClick(btn); lastSendHow += ", đã bấm lại";
+          if (await waitFor(() => sent() || null, 4000)) return true;
+        }
+      }
+      const b2 = live();
+      if (!b2) return sent();
+      if (b2 !== box) { lastSendHow += ", ô soạn được vẽ lại"; continue; } // thử lại với ô soạn mới
+      // Phím tắt đăng: Ctrl/⌘ + Enter trong ô soạn.
+      b2.focus();
+      for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+        b2.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, ...mod }));
+        if (await waitFor(() => sent() || null, 2500)) { lastSendHow += ", gửi bằng Ctrl+Enter"; return true; }
+      }
+      break;
     }
     return false;
   }
+
 
 
 
@@ -907,7 +925,7 @@
         await sleep(1200);
       }
     }
-    const sent = thSent || !document.contains(box) || box.innerText.trim() === "";
+    const sent = TH ? thSent : !document.contains(box) || box.innerText.trim() === "";
     // Đợi tối đa ~10 giây xem Facebook báo bình luận "chờ duyệt" / "bị ẩn" không, rồi đi tiếp.
     if (sent) {
       setStatus("Đã gửi, đang kiểm tra trạng thái bình luận…");
