@@ -692,32 +692,61 @@
   // nút hoặc trên biểu tượng). Không nhận được nhãn thì lấy nút-chỉ-có-biểu-tượng nằm bên phải ô soạn, xa nhất.
   const RE_TH_SEND = /^(post|đăng|reply|trả lời|gửi|send|đăng trả lời|post reply)$/i;
   const RE_TH_NOT_SEND = /mở rộng|expand|phóng to|thêm|add|đính kèm|attach|gif|emoji|biểu tượng|ảnh|photo|image|video|thăm dò|poll|vị trí|location|hashtag|chủ đề|topic|hủy|cancel|đóng|close/i;
-  function clickThreadsPost(box) {
+  // Tìm nút gửi trả lời. Trả về { btn, how } (how: mô tả để báo lỗi).
+  function findThreadsSend(box) {
     const labelOfBtn = (b) => {
       const svg = b.querySelector("svg[aria-label]");
       return ((b.textContent || "").trim() || (b.getAttribute("aria-label") || "").trim() || (svg ? svg.getAttribute("aria-label").trim() : ""));
     };
-    const enabled = (b) => b.getAttribute("aria-disabled") !== "true" && !b.disabled && !b.closest("#fca-panel") && !box.contains(b);
+    const enabled = (b) => b.getAttribute("aria-disabled") !== "true" && !b.disabled && !b.closest("#fca-panel") && !box.contains(b) && !b.contains(box);
     const dlg = box.closest('[role="dialog"]');
     const br = box.getBoundingClientRect();
-    let btn = null;
-    for (let n = box.parentElement, i = 0; n && i < 10 && !btn; n = n.parentElement, i++) {
-      const cands = [...n.querySelectorAll('[role="button"], button')].filter(enabled);
-      btn = cands.find((b) => RE_TH_SEND.test(labelOfBtn(b))) || null;
-      if (!btn) {
-        // nút chỉ có biểu tượng, cùng hàng với ô soạn, nằm bên phải
-        const icons = cands.filter((b) => !(b.textContent || "").trim() && b.querySelector("svg") && !RE_TH_NOT_SEND.test(labelOfBtn(b)) && (() => {
-          const r = b.getBoundingClientRect();
-          return r.width > 0 && r.left >= br.right - 40 && r.top < br.bottom + 30 && r.bottom > br.top - 30;
-        })());
-        icons.sort((x, y) => y.getBoundingClientRect().right - x.getBoundingClientRect().right);
-        btn = icons[0] || null;
-      }
+    const sameRowRight = (b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= br.right - 40 && r.top < br.bottom + 30 && r.bottom > br.top - 30; };
+    for (let n = box.parentElement, i = 0; n && i < 10; n = n.parentElement, i++) {
+      const cands = [...n.querySelectorAll('[role="button"], button, [tabindex], a')].filter(enabled);
+      const byLabel = cands.find((b) => RE_TH_SEND.test(labelOfBtn(b)));
+      if (byLabel) return { btn: byLabel, how: `"${labelOfBtn(byLabel)}"` };
+      // nút chỉ có biểu tượng (kể cả khung không có role), cùng hàng với ô soạn, bên phải
+      const iconHolders = [...n.querySelectorAll("svg")].map((v) => v.closest('[role="button"], button, [tabindex], a') || v.parentElement)
+        .filter((b) => b && enabled(b) && !(b.textContent || "").trim() && !RE_TH_NOT_SEND.test(labelOfBtn(b)) && sameRowRight(b));
+      const icons = [...new Set(iconHolders)].sort((x, y) => y.getBoundingClientRect().right - x.getBoundingClientRect().right);
+      if (icons[0]) return { btn: icons[0], how: `nút biểu tượng ${labelOfBtn(icons[0]) ? '"' + labelOfBtn(icons[0]) + '"' : "không nhãn"}` };
       if (n === dlg) break;
     }
-    if (btn) btn.click();
-    return !!btn;
+    return { btn: null, how: "không thấy nút gửi" };
   }
+  // Bấm như chuột thật (một số nút chỉ phản hồi pointerdown / mousedown, không chỉ click).
+  function realClick(el) {
+    const r = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    try { el.dispatchEvent(new PointerEvent("pointerdown", { ...o, pointerId: 1, isPrimary: true })); } catch (_) {}
+    el.dispatchEvent(new MouseEvent("mousedown", o));
+    try { el.dispatchEvent(new PointerEvent("pointerup", { ...o, pointerId: 1, isPrimary: true })); } catch (_) {}
+    el.dispatchEvent(new MouseEvent("mouseup", o));
+    el.click();
+  }
+  let lastSendHow = "";
+  async function clickThreadsPost(box) {
+    // Đã gửi = ô soạn trống / biến mất, HOẶC nội dung vừa điền đã hiện thành trả lời trên trang (tránh bấm gửi 2 lần).
+    const snip = (box.innerText || "").replace(/\s+/g, " ").trim().slice(0, 30);
+    const count = () => { if (!snip) return 0; const t = (document.body.innerText || "").replace(/\s+/g, " "); return t.split(snip).length - 1; };
+    const base = count();
+    const gone = () => !document.contains(box) || box.innerText.trim() === "" || count() > base;
+    const { btn, how } = findThreadsSend(box);
+    lastSendHow = how;
+    if (btn) {
+      btn.click();
+      if (await waitFor(() => gone() || null, 4000)) return true;
+      if (document.contains(btn) && btn.getAttribute("aria-disabled") !== "true") { realClick(btn); lastSendHow = how + ", đã bấm lại"; if (await waitFor(() => gone() || null, 4000)) return true; }
+    }
+    // Phím tắt đăng: Ctrl/⌘ + Enter trong ô soạn.
+    box.focus();
+    for (const mod of [{ ctrlKey: true }, { metaKey: true }]) {
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, which: 13, bubbles: true, cancelable: true, ...mod }));
+      if (await waitFor(() => gone() || null, 2500)) { lastSendHow += ", gửi bằng Ctrl+Enter"; return true; }
+    }
+    return false;
+  }
+
 
 
   function clickSubmitNear(box) {
@@ -862,9 +891,9 @@
     m.done = true; // đánh dấu trước khi gửi: dù kết quả thế nào cũng không thử lại bài này
     const before = box.innerText.trim();
     const watch = watchCommentStatus(m.el, dialog, text);
+    let thSent = false;
     if (TH) {
-      clickThreadsPost(box); // Threads: Enter chỉ xuống dòng, phải bấm "Đăng"
-      await waitFor(() => !document.contains(box) || box.innerText.trim() === "" || null, 6000);
+      thSent = await clickThreadsPost(box); // Threads: Enter chỉ xuống dòng, phải bấm "Đăng"
     } else {
       pressEnter(box);
       await sleep(1200);
@@ -873,7 +902,7 @@
         await sleep(1200);
       }
     }
-    const sent = !document.contains(box) || box.innerText.trim() === "";
+    const sent = thSent || !document.contains(box) || box.innerText.trim() === "";
     // Đợi tối đa ~10 giây xem Facebook báo bình luận "chờ duyệt" / "bị ẩn" không, rồi đi tiếp.
     if (sent) {
       setStatus("Đã gửi, đang kiểm tra trạng thái bình luận…");
@@ -896,7 +925,7 @@
     if (dialog) { await sleep(rand(800, 1500)); await closePostDialogs(); }
     await scrollToPost(m.el, 3000); // sau khi gửi (và đóng cửa sổ bài), kéo trang về lại đúng bài đó
     if (!dialog) keepVisible(box);
-    if (!sent) return skipPost(m, `đã điền nhưng ${TH ? "Threads" : "Facebook"} không nhận lệnh gửi`);
+    if (!sent) return skipPost(m, `đã điền nhưng ${TH ? "Threads" : "Facebook"} không nhận lệnh gửi` + (TH ? ` (${lastSendHow})` : ""));
     setStatus(m.status === "pending" ? `Đã gửi nhưng bình luận đang CHỜ DUYỆT — bỏ qua bài này, chuyển bài khác sau ${PENDING_SKIP_S}s.`
       : m.status === "hidden" ? "Đã gửi nhưng bình luận BỊ ẨN / không đăng được."
       : `Đã gửi: "${text.slice(0, 60)}"`);
