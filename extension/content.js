@@ -1360,7 +1360,12 @@
     });
     bsizeIn.addEventListener("change", () => {
       const n = Math.min(200, Math.max(1, parseInt(bsizeIn.value, 10) || 5));
-      saveSettings({ batchSize: n }); setStatus(`Mỗi lần bấm bình luận ${n} bài.`);
+      saveSettings({ batchSize: n });
+      // Đổi số bài/lần: bỏ phần "còn lại" của lần chạy cũ, lần bấm tới chạy đủ số mới.
+      getState().then(async (st) => {
+        if (st.batchRemaining > 0) { st.batchRemaining = 0; await saveState(st); }
+        setStatus(`Mỗi lần bấm bình luận ${n} bài.`); render();
+      });
     });
     const sortSel = panel.querySelector(".fca-sort"), minR = panel.querySelector(".fca-min-r"), minC = panel.querySelector(".fca-min-c");
     sortSel.onchange = () => saveSettings({ sortBy: sortSel.value });

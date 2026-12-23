@@ -21,6 +21,12 @@
   $("exactMatch").checked = s.exactMatch;
 
   $("save").onclick = async () => {
+    const newSize = Math.min(200, Math.max(1, +$("batchSize").value || 1));
+    if (newSize !== s.batchSize) {
+      // Đổi số bài/lần: bỏ phần "còn lại" của lần chạy cũ (Facebook và Threads).
+      for (const ns of ["", "th_"]) { const st = await getState(ns); if (st.batchRemaining > 0) { st.batchRemaining = 0; await saveState(st, ns); } }
+      s.batchSize = newSize;
+    }
     await saveSettings({
       keywords: lines($("keywords").value),
       exactKeywords: lines($("exactKeywords").value),
